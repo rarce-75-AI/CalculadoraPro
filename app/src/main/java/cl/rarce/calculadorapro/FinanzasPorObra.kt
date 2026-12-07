@@ -261,10 +261,11 @@ fun FinanzasPorObraScreen(
                             }
                             Icon(Icons.Default.ChevronRight, "Abrir trabajo")
                         }
-                        Text(c?.estado ?: "Presupuesto sin iniciar", color = if (c == null) AccentAmber else AccentGreen, fontSize = 12.sp)
-                        Text(formatoMontoObra(p.total), fontWeight = FontWeight.Bold, color = TextMain)
-                        if (c != null) Text("Cobrado: " + formatoMontoObra(pagado) + " · Pendiente: " + formatoMontoObra(saldoContrato(p.total, pagado)), fontSize = 12.sp, color = TextMuted)
-                        Text(if (c == null) "Abrir para iniciar trabajo" else "Administrar trabajo", color = AccentGreen, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                            Text(c?.estado ?: "Sin iniciar", color = if (c == null) AccentAmber else AccentGreen, fontSize = 12.sp)
+                            Text(formatoMontoObra(p.total), fontWeight = FontWeight.Bold, color = TextMain,fontSize=13.sp)
+                        }
+                        if (c != null) Text(if(pagado>=p.total) "Pagado" else "Por cobrar: " + formatoMontoObra(saldoContrato(p.total,pagado)), fontSize=11.sp,color=if(pagado>=p.total) AccentGreen else AccentAmber)
                     }
                 }
             }

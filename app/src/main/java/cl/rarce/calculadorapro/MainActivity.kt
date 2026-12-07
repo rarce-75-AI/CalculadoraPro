@@ -905,7 +905,7 @@ fun PresupuestoScreen(
     LazyColumn(
         state = listaEstado,
         modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (!mostrarEditor) item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -932,27 +932,20 @@ fun PresupuestoScreen(
                 modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Presupuesto · ${guardado.cliente}",
-                        fontWeight = FontWeight.Bold, color = TextMain, fontSize = 15.sp)
-                    Text(tituloTrabajo + if (conceptos.size > 1) " · +${conceptos.size - 1} trabajos" else "",
-                        fontSize = 13.sp, color = TextMuted, maxLines = 2)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatoCLP(guardado.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
-                            color = AccentGreen, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(guardado.fecha, color = TextMuted, fontSize = 11.sp)
-                    }
-                    Button(onClick = { onGestionarTrabajo(guardado.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (presupuestoConObraIniciada(context, guardado.id)) "Administrar trabajo" else "Iniciar / administrar trabajo") }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(onClick = { presupuestoAbierto =
-                            if (mostrarDetalle) null else guardado.id },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null,
-                                modifier = Modifier.size(15.dp))
-                            Text(if (mostrarDetalle) "Cerrar" else "Abrir", fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth().clickable { presupuestoAbierto = if (mostrarDetalle) null else guardado.id }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.Description, null, tint = AccentGreen, modifier = Modifier.size(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(guardado.cliente.ifBlank { "Sin cliente" }, fontWeight = FontWeight.Bold, color = TextMain, fontSize = 15.sp)
+                            Text(tituloTrabajo + if (conceptos.size > 1) " · +${conceptos.size - 1} trabajos" else "", fontSize = 12.sp, color = TextMuted, maxLines = 2)
+                            Text(formatoCLPLargo(guardado.total), color = AccentGreen, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
+                        Icon(if (mostrarDetalle) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (mostrarDetalle) "Cerrar presupuesto" else "Abrir presupuesto")
+                    }
+                    if (mostrarDetalle) {
+                        HorizontalDivider(color = BorderSubtle)
+                        Text("Fecha: " + guardado.fecha, color = TextMuted, fontSize = 12.sp)
+                        Button(onClick = { onGestionarTrabajo(guardado.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (presupuestoConObraIniciada(context, guardado.id)) "Administrar trabajo" else "Iniciar trabajo") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton(onClick = {
                             if (borradorModificado && presupuestoActivoId != guardado.id) abrirPendiente = guardado.id
                             else { if (presupuestoActivoId != guardado.id) onAbrir(guardado.id); onMostrarEditor(true); mensaje = "Editando presupuesto de ${guardado.cliente}." }
@@ -970,6 +963,8 @@ fun PresupuestoScreen(
                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
                             Text("PDF", fontSize = 11.sp)
                         }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton(onClick = { compartirGuardado(guardado) },
                             contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                             modifier = Modifier.height(34.dp)) {
@@ -982,14 +977,7 @@ fun PresupuestoScreen(
                                 guardado.cliente.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(35) + ".xlsx")
                         }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                             modifier = Modifier.height(34.dp)) { Text("Excel", fontSize = 11.sp) }
-                        TextButton(onClick = { presupuestoAEliminar = guardado.id },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
-                            modifier = Modifier.height(34.dp)) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Eliminar presupuesto",
-                                modifier = Modifier.size(16.dp), tint = AccentRed)
                         }
-                    }
-                    if (mostrarDetalle) {
                         HorizontalDivider(color = BorderSubtle)
                         if (guardado.obra.isNotBlank())
                             Text("Obra: ${guardado.obra}", color = TextMuted, fontSize = 12.sp)
