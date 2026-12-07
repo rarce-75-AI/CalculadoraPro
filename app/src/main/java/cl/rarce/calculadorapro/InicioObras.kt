@@ -48,6 +48,7 @@ fun InicioObrasScreen(
     onListadoObras: (String) -> Unit,
     onAbrirObra: (Long) -> Unit,
     onTrabajos: () -> Unit,
+    onCalculo: (String) -> Unit,
     onPresupuestos: () -> Unit,
     onNuevoPresupuesto: () -> Unit,
     onPrecios: () -> Unit
@@ -72,8 +73,11 @@ fun InicioObrasScreen(
                 color = TextMuted, fontSize = 12.sp)
         }
         item {
-            Button(onClick = onNuevoPresupuesto, modifier = Modifier.fillMaxWidth().height(50.dp)) { Icon(Icons.Default.Add, contentDescription = null); Text("  Nuevo presupuesto", fontWeight = FontWeight.Bold) }
-            OutlinedButton(onClick = onTrabajos, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Icon(Icons.Default.Mic, contentDescription = null); Text("  Calcular trabajo por voz") }
+            Text("¿Qué necesitas calcular?",fontWeight=FontWeight.Bold,color=TextMain,fontSize=18.sp)
+            TarjetasCubicacion(onCalculo)
+            OutlinedButton(onClick=onTrabajos,modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.Mic,null);Text(" Calcular por voz / ver historial")}
+            Button(onClick=onNuevoPresupuesto,modifier=Modifier.fillMaxWidth()){Text("+ Nuevo presupuesto")}
+            Text("Mis trabajos",fontWeight=FontWeight.Bold,color=TextMain,fontSize=17.sp)
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
