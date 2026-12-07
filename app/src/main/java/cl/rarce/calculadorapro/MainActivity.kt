@@ -280,6 +280,9 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
             .putString("manoDeObra", manoDeObra).putLong("presupuesto_activo_id", presupuestoActivoId).apply()
     }
 
+    androidx.activity.compose.BackHandler(enabled = selectedTab != 0) {
+        selectedTab = 0
+    }
     Scaffold(
         containerColor = BgPrimary,
         topBar = {

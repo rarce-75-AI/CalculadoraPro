@@ -11,8 +11,8 @@ android {
         applicationId = "cl.rarce.calculadorapro"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.6.1"
+        versionCode = 21
+        versionName = "0.6.2"
 
         vectorDrawables {
             useSupportLibrary = true
