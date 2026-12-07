@@ -303,6 +303,24 @@ fun ConfiguradorObraScreen(
     LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text("Configurar trabajo", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = TextMain)
+            var dictado by remember { mutableStateOf("") }
+            BotonVoz("Dictar medidas", { dictado = it })
+            if (dictado.isNotBlank()) {
+                Text("Reconocido: " + dictado, color = TextMuted)
+                TextButton(onClick = {
+                    val t = VozObra.normalizar(dictado)
+                    val elegido = tiposTrabajo.firstOrNull { t.contains(VozObra.normalizar(it)) }
+                    if (elegido != null && elegido != trabajo) {
+                        trabajo = elegido; solucion = ""; consumos = emptyMap(); incluirSugerido.clear()
+                    }
+                    VozObra.medida(dictado, "largo")?.let { largo = it }
+                    (VozObra.medida(dictado, "ancho") ?: VozObra.medida(dictado, "altura"))?.let { ancho = it }
+                    VozObra.medida(dictado, "espesor")?.let { espesor = it }
+                    if (trabajo == "Radier" && t.contains("con malla")) solucion = "Con malla"
+                    dictado = ""
+                }) { Text("Aplicar datos y revisar") }
+                TextButton(onClick = { dictado = "" }) { Text("Descartar") }
+            }
             Text("Elige sistema, medidas y materiales. La app no decide por ti qué capas colocar.",
                 fontSize = 12.sp, color = TextMuted)
         }

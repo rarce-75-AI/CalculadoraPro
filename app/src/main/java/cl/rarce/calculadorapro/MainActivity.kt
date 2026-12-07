@@ -38,17 +38,17 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.ceil
 
-// Paleta de colores Dark Pro (Estilo Finanzas & Obra)
-val BgPrimary = Color(0xFF0B1116)
-val BgCard = Color(0xFF151E26)
-val BgInput = Color(0xFF1C2731)
-val AccentGreen = Color(0xFF2ECC71)
-val AccentRed = Color(0xFFE74C3C)
-val AccentAmber = Color(0xFFF39C12)
-val AccentBlue = Color(0xFF3498DB)
-val TextMain = Color(0xFFF4F6F8)
-val TextMuted = Color(0xFF8B9BB0)
-val BorderSubtle = Color(0xFF24323F)
+private var temaOscuroActivo by mutableStateOf(true)
+val BgPrimary: Color get() = if (temaOscuroActivo) Color(0xFF0B1116) else Color(0xFFF1F4F6)
+val BgCard: Color get() = if (temaOscuroActivo) Color(0xFF151E26) else Color(0xFFFFFFFF)
+val BgInput: Color get() = if (temaOscuroActivo) Color(0xFF1C2731) else Color(0xFFE6EBEF)
+val AccentGreen: Color get() = if (temaOscuroActivo) Color(0xFF85C7AA) else Color(0xFF216653)
+val AccentRed: Color get() = if (temaOscuroActivo) Color(0xFFF08080) else Color(0xFFB42318)
+val AccentAmber: Color get() = if (temaOscuroActivo) Color(0xFFF3BB70) else Color(0xFF925A14)
+val AccentBlue: Color get() = if (temaOscuroActivo) Color(0xFF83B9EB) else Color(0xFF245B91)
+val TextMain: Color get() = if (temaOscuroActivo) Color(0xFFF4F6F8) else Color(0xFF17232C)
+val TextMuted: Color get() = if (temaOscuroActivo) Color(0xFFA6B5C4) else Color(0xFF516373)
+val BorderSubtle: Color get() = if (temaOscuroActivo) Color(0xFF24323F) else Color(0xFFCBD5DE)
 
 data class MaterialItem(
     val nombre: String,
@@ -63,7 +63,9 @@ data class MovimientoObra(
     val categoria: String,
     val monto: Int,
     val esIngreso: Boolean,
-    val obraId: Long = 0L
+    val obraId: Long = 0L,
+    val comprobante: String = "",
+    val fechaComprobante: String = ""
 )
 
 fun formatoCLP(valor: Int): String {
@@ -75,24 +77,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = AccentGreen,
-                    background = BgPrimary,
-                    surface = BgCard,
-                    onPrimary = Color(0xFF08120C),
-                    onBackground = TextMain,
-                    onSurface = TextMain
-                )
-            ) {
-                CalculadoraProApp()
+            val prefsTema = remember { getSharedPreferences("calculadora_pro_v2", Context.MODE_PRIVATE) }
+            var modo by remember { mutableStateOf(prefsTema.getString("tema", "Sistema") ?: "Sistema") }
+            val sistemaOscuro = androidx.compose.foundation.isSystemInDarkTheme()
+            val oscuro = modo == "Oscuro" || (modo == "Sistema" && sistemaOscuro)
+            val esquema = if (oscuro) darkColorScheme(primary = Color(0xFF85C7AA), onPrimary = Color(0xFF08120C), background = Color(0xFF0B1116), surface = Color(0xFF151E26))
+                else lightColorScheme(primary = Color(0xFF216653), onPrimary = Color.White, background = Color(0xFFF1F4F6), surface = Color.White, onSurface = Color(0xFF17232C))
+            SideEffect {
+                temaOscuroActivo = oscuro
+                window.statusBarColor = if (oscuro) android.graphics.Color.rgb(11,17,22) else android.graphics.Color.rgb(241,244,246)
+                window.navigationBarColor = window.statusBarColor
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !oscuro
+                    isAppearanceLightNavigationBars = !oscuro
+                }
+            }
+            MaterialTheme(colorScheme = esquema) {
+                CalculadoraProApp(modo) { nuevo ->
+                    modo = nuevo
+                    prefsTema.edit().putString("tema", nuevo).apply()
+                }
             }
         }
     }
 }
 
 @Composable
-fun CalculadoraProApp() {
+fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
     // Estado de Finanzas de Obra
@@ -105,7 +116,7 @@ fun CalculadoraProApp() {
                 val x = data.getJSONObject(i)
                 lista.add(MovimientoObra(x.getLong("id"), x.getString("titulo"),
                     x.getString("categoria"), x.getInt("monto"), x.getBoolean("esIngreso"),
-                    x.optLong("obraId", 0L)))
+                    x.optLong("obraId", 0L), x.optString("comprobante"), x.optString("fechaComprobante")))
             }
         }
     } }
@@ -243,7 +254,7 @@ fun CalculadoraProApp() {
         movimientos.forEach { m -> data.put(JSONObject().apply {
             put("id", m.id); put("titulo", m.titulo); put("categoria", m.categoria)
             put("monto", m.monto); put("esIngreso", m.esIngreso)
-            put("obraId", m.obraId)
+            put("obraId", m.obraId); put("comprobante", m.comprobante); put("fechaComprobante", m.fechaComprobante)
         }) }
         prefs.edit().putString("movimientos", data.toString()).apply()
     }
@@ -259,9 +270,23 @@ fun CalculadoraProApp() {
 
     Scaffold(
         containerColor = BgPrimary,
+        topBar = {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("KIMORA · Calculadora de Obra", color = TextMain, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                var menuTema by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menuTema = true }) { Icon(if (temaOscuroActivo) Icons.Default.DarkMode else Icons.Default.LightMode, "Cambiar tema", tint = TextMain) }
+                    DropdownMenu(expanded = menuTema, onDismissRequest = { menuTema = false }) {
+                        listOf("Sistema", "Claro", "Oscuro").forEach { opcion ->
+                            DropdownMenuItem(text = { Text(if (modoTema == opcion) "✓ $opcion" else opcion) }, onClick = { onTema(opcion); menuTema = false })
+                        }
+                    }
+                }
+            }
+        },
         bottomBar = {
             NavigationBar(
-                containerColor = Color(0xFF0E161D),
+                containerColor = BgCard,
                 contentColor = TextMuted
             ) {
                 val navItems = listOf(
@@ -430,9 +455,9 @@ fun FinanzasObraScreen(movimientos: MutableList<MovimientoObra>) {
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF08120C))
+                Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(8.dp))
-                Text("Registrar Gasto o Abono", fontWeight = FontWeight.Bold, color = Color(0xFF08120C))
+                Text("Registrar Gasto o Abono", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
             }
         }
 
@@ -629,7 +654,7 @@ fun CalculadorasScreen(
                             text = title,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Color(0xFF08120C) else TextMain,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else TextMain,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -722,7 +747,7 @@ fun CalculadorasScreen(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
             ) {
-                Text("Crear Presupuesto con estos Datos →", fontWeight = FontWeight.Bold, color = Color(0xFF08120C))
+                Text("Crear Presupuesto con estos Datos →", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
             }
         }
     }
@@ -946,7 +971,7 @@ fun PresupuestoScreen(
         }
         if (mostrarEditor) item {
             Text("Detalle del presupuesto", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextMain)
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0F2922)),
+            Card(colors = CardDefaults.cardColors(containerColor = BgCard),
                 modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("TOTAL PRESUPUESTADO", fontSize = 11.sp, color = TextMuted)
@@ -1130,9 +1155,9 @@ fun PresupuestoScreen(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
             ) {
-                Icon(Icons.Default.Share, contentDescription = null, tint = Color(0xFF08120C))
+                Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(8.dp))
-                Text("Compartir cotización", fontWeight = FontWeight.Bold, color = Color(0xFF08120C))
+                Text("Compartir cotización", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
             }
         }
 

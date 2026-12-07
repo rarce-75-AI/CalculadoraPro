@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -117,6 +118,9 @@ fun FinanzasPorObraScreen(
     var abrirSelector by remember { mutableStateOf(false) }
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarMovimiento by remember { mutableStateOf(false) }
+    var mostrarBoleta by remember { mutableStateOf(false) }
+    var verBoleta by remember { mutableStateOf<String?>(null) }
+    var vozTexto by remember { mutableStateOf("") }
     var mostrarConfirmacionEliminar by remember { mutableStateOf<Long?>(null) }
     var obraAEliminar by remember { mutableStateOf<Long?>(null) }
     var aviso by remember { mutableStateOf("") }
@@ -309,7 +313,7 @@ fun FinanzasPorObraScreen(
                 Button(onClick = {
                     if (activa == null) aviso = "Selecciona una obra antes de registrar movimientos."
                     else {
-                        descripcionInput = ""; montoInput = ""; ingresoInput = true
+                        descripcionInput = ""; montoInput = ""; ingresoInput = true; vozTexto = ""
                         tipoIngreso = "Abono cliente"; mostrarMovimiento = true
                     }
                 }, enabled = activa != null,
@@ -335,6 +339,12 @@ fun FinanzasPorObraScreen(
                 }
             }
         }
+        if (activa != null) item {
+            Button(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, contentDescription = null); Text("  Fotografiar boleta / comprobante") }
+            Text("Gasto real acumulado: " + formatoMontoObra(gastos), color = TextMain)
+            Text("Precio contratado menos gastos registrados: " + formatoMontoObra(activa.first.total - gastos), color = AccentGreen)
+            Text("Resultado provisional; no es utilidad final ni reemplaza los costos presupuestados.", color = TextMuted, fontSize = 11.sp)
+        }
         item {
             Text("Movimientos" + if (activa == null) " de todas las obras" else " de esta obra",
                 fontWeight = FontWeight.Bold, color = TextMain)
@@ -350,6 +360,7 @@ fun FinanzasPorObraScreen(
                     Column(Modifier.weight(1f)) {
                         Text(m.titulo, color = TextMain, fontWeight = FontWeight.SemiBold)
                         Text(nombreObra + " · " + m.categoria, color = TextMuted, fontSize = 11.sp)
+                        if (m.comprobante.isNotBlank()) TextButton(onClick = { verBoleta = m.comprobante }) { Text("Ver boleta " + m.fechaComprobante) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text((if (m.esIngreso) "+" else "-") + formatoMontoObra(m.monto.toLong()),
@@ -452,6 +463,17 @@ fun FinanzasPorObraScreen(
         )
     }
 
+    if (mostrarBoleta && activa != null) CapturarBoleta(context, movimientos, { mostrarBoleta = false }) { detalle, monto, archivo, fecha ->
+        movimientos.add(0, MovimientoObra(System.currentTimeMillis(), detalle, "Gasto", monto, false, activa.first.id, archivo, fecha))
+        mostrarBoleta = false; aviso = "Boleta asociada a la obra."
+    }
+    verBoleta?.let { nombre ->
+        val bitmap = remember(nombre) { archivoBoleta(context, nombre)?.takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) } }
+        AlertDialog(onDismissRequest = { verBoleta = null }, title = { Text("Comprobante") }, text = {
+            if (bitmap != null) androidx.compose.foundation.Image(bitmap.asImageBitmap(), "Comprobante guardado", Modifier.fillMaxWidth().heightIn(max = 420.dp))
+            else Text("Archivo no disponible.")
+        }, confirmButton = { TextButton(onClick = { verBoleta = null }) { Text("Cerrar") } })
+    }
     if (mostrarMovimiento && activa != null) {
         AlertDialog(onDismissRequest = { mostrarMovimiento = false },
             title = { Text("Movimiento · " + activa.first.cliente) },
@@ -496,6 +518,20 @@ fun FinanzasPorObraScreen(
                                 )
                             }
                         }
+                    }
+                    BotonVoz("Dictar movimiento", { vozTexto = it })
+                    if (vozTexto.isNotBlank()) {
+                        Text("Reconocido: " + vozTexto, color = TextMuted)
+                        TextButton(onClick = {
+                            val t = VozObra.normalizar(vozTexto)
+                            if (listOf("gasto", "gaste", "compre", "pague").any { t.contains(it) }) ingresoInput = false
+                            else if (listOf("recibi", "abono", "anticipo", "cobro").any { t.contains(it) }) {
+                                ingresoInput = true; tipoIngreso = if (t.contains("anticipo")) "Anticipo" else "Abono cliente"
+                            }
+                            descripcionInput = vozTexto
+                            montoInput = VozObra.monto(vozTexto)?.toString() ?: ""
+                            vozTexto = ""
+                        }) { Text("Aplicar dictado") }
                     }
                     OutlinedTextField(descripcionInput, { descripcionInput = it },
                         label = { Text("Detalle del movimiento") }, singleLine = true,
