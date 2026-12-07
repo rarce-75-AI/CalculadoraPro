@@ -308,15 +308,15 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
             ) {
                 val navItems = listOf(
                     Triple("Inicio", Icons.Default.Home, 0),
-                    Triple("Cálculos", Icons.Default.Calculate, 2),
+                    Triple("Historial", Icons.Default.History, 2),
                     Triple("Presup.", Icons.Default.Description, 3),
-                    Triple("Finanzas", Icons.Default.AccountBalanceWallet, 1),
+                    Triple("Obras", Icons.Default.Construction, 1),
                     Triple("Precios", Icons.Default.Inventory, 4)
                 )
                 navItems.forEach { (label, icon, index) ->
                     NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { if (index == 2 && selectedTab != 2) { calculoInicial = ""; configuradorAvanzado = false }; if (index == 1 && selectedTab != 1) { filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply() }; selectedTab = index },
+                        selected = (selectedTab == index && !(index == 2 && calculoInicial.isNotBlank())) || (index == 0 && selectedTab == 2 && calculoInicial.isNotBlank()),
+                        onClick = { if (index == 2) { calculoInicial = ""; configuradorAvanzado = false }; if (index == 1 && selectedTab != 1) { filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply() }; selectedTab = index },
                         icon = { Icon(icon, contentDescription = label) },
                         label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                         alwaysShowLabel = true,
@@ -334,19 +334,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
-                0 -> InicioObrasScreen(
-                    context = context,
-                    presupuestos = presupuestosGuardados,
-                    movimientos = movimientos,
-                    onFinanzas = { filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply(); selectedTab = 1 },
-                    onListadoObras = { filtro -> filtroObrasInicio = filtro; abrirListadoObras = true; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply(); selectedTab = 1 },
-                    onAbrirObra = { id -> filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", id).apply(); selectedTab = 1 },
-                    onTrabajos = { calculoInicial = ""; configuradorAvanzado = false; selectedTab = 2 },
-                    onCalculo = { calculoInicial = it; configuradorAvanzado = false; selectedTab = 2 },
-                    onPresupuestos = { editorPresupuesto = false; selectedTab = 3 },
-                    onNuevoPresupuesto = { nuevoDesdeInicio() },
-                    onPrecios = { selectedTab = 4 }
-                )
+                0 -> InicioMaterialesScreen { calculoInicial = it; configuradorAvanzado = false; selectedTab = 2 }
                 1 -> FinanzasPorObraScreen(
                     filtroInicial = filtroObrasInicio,
                     mostrarListadoInicial = abrirListadoObras,
@@ -358,7 +346,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     val materiales = resultados.filter { it.unidad in listOf("sacos", "bolsas", "cajas", "unidades", "kg", "m³", "m²", "m", "L") }
                     materiales.forEach { r -> itemsPresupuesto.add(MaterialItem("Cubicación / " + nombre + " / " + r.nombre, java.math.BigDecimal.valueOf(r.cantidad).stripTrailingZeros().toPlainString() + " " + r.unidad, 0, 0)) }
                     editorPresupuesto = true; selectedTab = 3
-                }, { configuradorAvanzado = true }) else ConfiguradorObraScreen(
+                }, { configuradorAvanzado = true }, onInicio = { calculoInicial = ""; configuradorAvanzado = false; selectedTab = 0 }) else ConfiguradorObraScreen(
                     precios = preciosBase,
                     categorias = categoriasPrecios,
                     unidades = unidadesPrecios,
@@ -381,7 +369,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     mostrarEditor = editorPresupuesto,
                     onMostrarEditor = { editorPresupuesto = it },
                     borradorModificado = borradorModificado,
-                    onAgregarTrabajo = { configuradorAvanzado = false; calculoInicial = ""; selectedTab = 2 },
+                    onAgregarTrabajo = { configuradorAvanzado = true; calculoInicial = ""; selectedTab = 2 },
                     onAgregarPartida = { itemsPresupuesto.add(it) },
                     onGestionarTrabajo = { id -> filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", id).apply(); selectedTab = 1 },
                     preciosPartida = preciosBase,

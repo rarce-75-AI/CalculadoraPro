@@ -213,8 +213,8 @@ fun FinanzasPorObraScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (seleccionado != null) IconButton(onClick = { obraSeleccionadaId = 0L }) { Icon(Icons.Default.ArrowBack, "Volver a trabajos") }
                 Column(Modifier.weight(1f)) {
-                    Text(if (seleccionado == null) "Finanzas · Trabajos" else seleccionado.partidas.firstOrNull()?.nombre?.split(" / ")?.getOrNull(1) ?: seleccionado.obra.ifBlank { seleccionado.cliente }, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = TextMain)
-                    Text(if (seleccionado == null) "Selecciona un presupuesto o trabajo" else seleccionado.cliente + " · " + seleccionado.obra, color = TextMuted, fontSize = 12.sp)
+                    Text(if (seleccionado == null) "Mis obras" else seleccionado.partidas.firstOrNull()?.nombre?.split(" / ")?.getOrNull(1) ?: seleccionado.obra.ifBlank { seleccionado.cliente }, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                    Text(if (seleccionado == null) "Control de trabajos, cobros y gastos" else seleccionado.cliente + " · " + seleccionado.obra, color = TextMuted, fontSize = 12.sp)
                 }
             }
             if (aviso.isNotBlank()) Text(aviso, color = AccentAmber, fontSize = 12.sp)
@@ -228,6 +228,7 @@ fun FinanzasPorObraScreen(
                         Text("Contratos por cobrar: " + formatoMontoObra(pendiente), color = AccentAmber, fontSize = 12.sp)
                     }
                 }
+                Text("Activas: "+controles.count{it.estado!="Terminada"}+" · Terminadas: "+controles.count{it.estado=="Terminada"}+" · Sin iniciar: "+presupuestos.count{p->controles.none{it.presupuestoId==p.id}},fontSize=12.sp,color=TextMuted)
                 listOf(listOf("", "Pendientes"), listOf("Activas", "Terminadas"), listOf("Por cobrar")).forEach { fila ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         fila.forEach { filtro ->
