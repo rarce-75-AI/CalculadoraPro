@@ -25,12 +25,12 @@ import java.util.Locale
 val categoriasObra = listOf(
     "Cerámicas y pisos", "Hormigón y áridos", "Tabiquería", "Maderas",
     "Sanitarios y grifería", "Cocinas y lavaplatos", "Techumbres",
-    "Electricidad", "Pinturas", "Instalaciones", "Otros"
+    "Electricidad", "Pinturas", "Instalaciones", "Carpintería y herrajes", "Reparaciones", "Instalaciones de gas", "Jardinería y exteriores", "Otros"
 )
 val tiposTrabajo = listOf(
     "Radier", "Piso cerámico", "Piso flotante", "Tabique", "Muro",
     "Techumbre", "Baño", "Cocina", "Otro trabajo"
-)
+) + EspecialidadesObra.lista.map { it.nombre }
 
 private fun numObra(s: String): Double? =
     s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
@@ -231,7 +231,7 @@ fun ConfiguradorObraScreen(
         "Tabique" -> listOf("Estructura de madera", "Estructura Metalcon", "Otra estructura")
         "Muro" -> listOf("Ladrillo o bloque", "Hormigón", "Madera", "Otra solución")
         "Techumbre" -> listOf("Plancha metálica", "Tejas", "Otra cubierta")
-        else -> listOf("Definido por usuario")
+        else -> EspecialidadesObra.opciones(trabajo) ?: listOf("Definido por usuario")
     }
     // No reiniciar el formulario al volver a Trabajos. Sólo cambiar solución si el usuario
     // seleccionó explícitamente un tipo distinto.
@@ -241,20 +241,24 @@ fun ConfiguradorObraScreen(
     val area = l * a
     val volumen = area * (numObra(espesor) ?: 0.0) / 100.0
     val esVolumen = trabajo == "Radier" || (trabajo == "Piso cerámico" && solucionActual == "Con radier nuevo")
-    val valido = l > 0.0 && a > 0.0 && l <= 1000.0 && a <= 1000.0 &&
-        (!esVolumen || (numObra(espesor) ?: 0.0) > 0.0)
+    val directo = EspecialidadesObra.cantidadDirecta(trabajo)
+    val valido = directo || (l > 0.0 && a > 0.0 && l <= 1000.0 && a <= 1000.0 &&
+        (!esVolumen || (numObra(espesor) ?: 0.0) > 0.0))
     val desperdicio = (numObra(merma) ?: 0.0).coerceIn(0.0, 100.0)
     val partidas = consumos.mapNotNull { (nombre, factorTexto) ->
         val f = numObra(factorTexto)
         val base = if ((unidades[nombre] ?: "").contains("m³") && esVolumen) volumen else area
-        val cantidad = if (f != null && f > 0 && valido) ceil(base * f * (1 + desperdicio / 100)).toLong() else 0L
+        val unidad = unidades[nombre] ?: "unidad"
+        val cantidad = if (f != null && f > 0 && valido) {
+            if (directo) f else ceil(base * f * (1 + desperdicio / 100))
+        } else 0.0
         val precio = precios[nombre] ?: 0
-        if (cantidad <= 0 || cantidad > Int.MAX_VALUE ||
-            cantidad * precio.toLong() > Int.MAX_VALUE) null
+        val costo = EspecialidadesObra.total(cantidad, precio)
+        if (costo == null || !EspecialidadesObra.cantidadValida(cantidad, unidad)) null
         else MaterialItem(
             trabajo + " / " + solucionActual + " / " + nombre,
-            cantidad.toString() + " " + (unidades[nombre] ?: "unidad"),
-            precio, (cantidad * precio).toInt()
+            (if (cantidad % 1.0 == 0.0) cantidad.toLong().toString() else mostrarObra(cantidad)) + " " + unidad,
+            precio, costo
         )
     }
     // Radier: las cantidades se derivan de m³ de hormigón, nunca de sacos por m².
@@ -325,6 +329,18 @@ fun ConfiguradorObraScreen(
                 fontSize = 12.sp, color = TextMuted)
         }
         item {
+            Text("Selecciona especialidad", fontWeight = FontWeight.Bold, color = TextMain)
+            val areas = listOf("Radier", "Piso cerámico", "Piso flotante", "Tabique", "Muro", "Techumbre", "Baño", "Cocina") + EspecialidadesObra.lista.map { it.nombre } + "Otro trabajo"
+            areas.chunked(2).forEach { fila ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    fila.forEach { t -> FilterChip(selected = trabajo == t, onClick = {
+                        if (trabajo != t) { trabajo = t; solucion = ""; consumos = emptyMap(); incluirSugerido.clear(); buscar = ""; filtroElegidos = false }
+                    }, label = { Text(t, maxLines = 2, fontSize = 12.sp) }, modifier = Modifier.weight(1f)) }
+                    if (fila.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        item {
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                 OutlinedTextField(value = trabajo, onValueChange = {}, readOnly = true,
                     label = { Text("Tipo de trabajo") },
@@ -362,7 +378,7 @@ fun ConfiguradorObraScreen(
                 }
             }
         }
-        item {
+        if (!directo) item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = largo, onValueChange = { largo = it },
                     label = { Text("Largo (m)") }, modifier = Modifier.weight(1f), singleLine = true,
@@ -385,6 +401,11 @@ fun ConfiguradorObraScreen(
                     (if (esVolumen) " · Hormigón: " + mostrarObra(volumen) + " m³" else ""),
                 color = AccentGreen, fontWeight = FontWeight.Bold)
             else Text("Ingresa medidas reales para calcular.", color = AccentAmber)
+        }
+        if (directo) item {
+            Text("Presupuesto por cantidades", fontWeight = FontWeight.Bold, color = TextMain)
+            Text("Agrega materiales o servicios con su cantidad real, sin exigir superficie ni dimensiones.", color = TextMuted, fontSize = 12.sp)
+            if (trabajo in listOf("Electricidad", "Instalaciones de gas")) Text("Estimación económica únicamente. Diseño, ejecución y verificación por personal competente autorizado cuando corresponda.", color = AccentAmber, fontSize = 12.sp)
         }
         if (trabajo == "Radier") item {
             HorizontalDivider(color = BorderSubtle)
@@ -441,7 +462,7 @@ fun ConfiguradorObraScreen(
         item {
             HorizontalDivider(color = BorderSubtle)
             Text("Materiales adicionales del catálogo", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextMain)
-            Text("Opcional: incorpora materiales adicionales, con el consumo que corresponda. Para cemento, áridos y malla del radier usa las sugerencias calculadas de arriba.",
+            Text(if (directo) "Selecciona materiales o servicios de tu catálogo e ingresa cantidades reales." else "Opcional: incorpora materiales adicionales, con el consumo que corresponda. Para cemento, áridos y malla del radier usa las sugerencias calculadas de arriba.",
                 fontSize = 12.sp, color = TextMuted)
             OutlinedButton(onClick = onCatalogo, modifier = Modifier.fillMaxWidth()) {
                 Text("+ Agregar materiales a mi catálogo")
@@ -470,9 +491,9 @@ fun ConfiguradorObraScreen(
                     if (elegido) {
                         OutlinedTextField(value = consumos[key] ?: "",
                             onValueChange = { consumos = consumos + (key to it) },
-                            label = { Text(if ((unidades[key] ?: "").contains("m³") && esVolumen)
+                            label = { Text(if (directo) "Cantidad real (" + (unidades[key] ?: "unidad") + ")" else if ((unidades[key] ?: "").contains("m³") && esVolumen)
                                 "Factor por m³" else "Unidades de compra por m²") },
-                            supportingText = { Text("Consumo mayor que cero. Se redondea a unidades de compra completas.") },
+                            supportingText = { Text(if (directo) "Cantidad total de compra o servicio; no se multiplica por superficie." else "Consumo mayor que cero. Se redondea a unidades de compra completas.") },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
@@ -485,7 +506,7 @@ fun ConfiguradorObraScreen(
                 " · Subtotal: " + formatoCLP(total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()),
                 color = AccentGreen, fontWeight = FontWeight.Bold)
             if (consumos.isNotEmpty() && partidas.size != consumos.size)
-                Text("Revisa consumos y medidas de todos los artículos seleccionados.", color = AccentAmber)
+                Text(if (directo) "Revisa las cantidades de todos los artículos seleccionados." else "Revisa consumos y medidas de todos los artículos seleccionados.", color = AccentAmber)
             Button(onClick = { onAgregar(partidasFinales) }, modifier = Modifier.fillMaxWidth(),
                 enabled = valido && partidasFinales.isNotEmpty() &&
                     partidas.size == consumos.size && total <= Int.MAX_VALUE &&
