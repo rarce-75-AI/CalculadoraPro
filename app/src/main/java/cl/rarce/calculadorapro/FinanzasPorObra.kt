@@ -117,7 +117,7 @@ fun FinanzasPorObraScreen(
         prefsVista.edit().putLong("finanzas_obra_seleccionada", obraSeleccionadaId).apply()
     }
     val activa = activas.find { it.first.id == obraSeleccionadaId }
-    var abrirSelector by remember { mutableStateOf(mostrarListadoInicial) }
+    var abrirSelector by remember { mutableStateOf(false) }
     var filtroListado by remember { mutableStateOf(filtroInicial) }
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarMovimiento by remember { mutableStateOf(false) }
@@ -137,7 +137,15 @@ fun FinanzasPorObraScreen(
     var montoInput by remember { mutableStateOf("") }
     var ingresoInput by remember { mutableStateOf(true) }
     var tipoIngreso by remember { mutableStateOf("Abono cliente") }
-    var anticipoRecibido by remember { mutableStateOf(true) }
+    var anticipoRecibido by remember { mutableStateOf(false) }
+    var finalizar by remember { mutableStateOf(false) }
+    var cobrarAlFinalizar by remember { mutableStateOf(false) }
+    var verPresupuesto by remember { mutableStateOf(false) }
+    var mostrarLegado by remember { mutableStateOf(false) }
+    val seleccionado = presupuestos.find { it.id == obraSeleccionadaId }
+    val listaEstado = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(obraSeleccionadaId) { listaEstado.scrollToItem(0) }
+    androidx.activity.compose.BackHandler(enabled = seleccionado != null) { obraSeleccionadaId = 0L }
 
     val movimientosFiltrados = if (obraSeleccionadaId == 0L) movimientos.toList()
         else movimientos.filter { it.obraId == obraSeleccionadaId }
@@ -149,7 +157,7 @@ fun FinanzasPorObraScreen(
     val cobrado = if (activa != null) ingresos
         else movimientos.filter { it.esIngreso && it.obraId != 0L && controles.any { o -> o.presupuestoId == it.obraId } }
             .sumOf { it.monto.toLong() }
-    val pendiente = (presupuestado - cobrado).coerceAtLeast(0L)
+    val pendiente = if (activa != null) (presupuestado - cobrado).coerceAtLeast(0L) else activas.sumOf { (p, _) -> saldoContrato(p.total, movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }) }
 
     fun guardarControl() {
         val p = presupuestos.find { it.id == presupuestoElegidoId }
@@ -173,7 +181,7 @@ fun FinanzasPorObraScreen(
                     persistirControlObras(context, controles)
                     if (nuevaObra && anticipoRecibido && montoAnticipo > 0) {
                         movimientos.add(0, MovimientoObra(
-                            id = System.currentTimeMillis(),
+                            id = siguienteIdMovimiento(movimientos),
                             titulo = "Anticipo inicial ${anticipo}%",
                             categoria = "Anticipo",
                             monto = montoAnticipo.toInt(),
@@ -195,66 +203,101 @@ fun FinanzasPorObraScreen(
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(12.dp),
+        state = listaEstado,
+        modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("Finanzas", fontWeight = FontWeight.Bold, fontSize = 21.sp, color = TextMain)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (seleccionado != null) IconButton(onClick = { obraSeleccionadaId = 0L }) { Icon(Icons.Default.ArrowBack, "Volver a trabajos") }
                 Column(Modifier.weight(1f)) {
-                    Text(if (activa == null) "Todas las obras"
-                        else activa.first.obra.ifBlank { activa.first.cliente },
-                        color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        maxLines = 1)
-                    Text(if (activa == null) "Resumen general" else activa.first.cliente,
-                        color = TextMuted, fontSize = 11.sp, maxLines = 1)
-                }
-                OutlinedButton(onClick = { filtroListado = ""; abrirSelector = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp)) {
-                    Text("Elegir obra", fontSize = 12.sp)
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null,
-                        modifier = Modifier.size(18.dp))
+                    Text(if (seleccionado == null) "Finanzas · Trabajos" else seleccionado.obra.ifBlank { seleccionado.cliente }, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                    Text(if (seleccionado == null) "Selecciona un presupuesto o trabajo" else seleccionado.cliente, color = TextMuted, fontSize = 12.sp)
                 }
             }
             if (aviso.isNotBlank()) Text(aviso, color = AccentAmber, fontSize = 12.sp)
         }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = BgCard),
-                modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(if (activa == null) "Resumen consolidado" else "Resumen de esta obra",
-                        fontWeight = FontWeight.Bold, color = TextMain)
-                    Text("SALDO REAL: " + formatoMontoObra(saldo),
-                        fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
-                        color = if (saldo >= 0) AccentGreen else AccentRed)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("Cobros recibidos", color = TextMuted, fontSize = 11.sp)
-                            Text(formatoMontoObra(ingresos), color = AccentGreen)
-                        }
-                        Column {
-                            Text("Gastos registrados", color = TextMuted, fontSize = 11.sp)
-                            Text(formatoMontoObra(gastos), color = AccentRed)
+        if (seleccionado == null) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = BgCard)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Saldo de caja: " + formatoMontoObra(saldo), fontWeight = FontWeight.Bold, color = AccentGreen)
+                        Text("Cobros: " + formatoMontoObra(ingresos) + " · Gastos: " + formatoMontoObra(gastos), fontSize = 12.sp, color = TextMuted)
+                        Text("Contratos por cobrar: " + formatoMontoObra(pendiente), color = AccentAmber, fontSize = 12.sp)
+                    }
+                }
+                listOf(listOf("", "Pendientes"), listOf("Activas", "Terminadas"), listOf("Por cobrar")).forEach { fila ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        fila.forEach { filtro ->
+                            FilterChip(selected = filtroListado == filtro, onClick = { filtroListado = filtro }, label = { Text(filtro.ifBlank { "Todos" }) })
                         }
                     }
-                    HorizontalDivider(color = BorderSubtle)
-                    Text("Importe presupuestado (no cobrado): " + formatoMontoObra(presupuestado),
-                        color = TextMain, fontSize = 12.sp)
-                    Text("Pendiente por cobrar: " + formatoMontoObra(pendiente),
-                        color = AccentAmber, fontWeight = FontWeight.Bold)
-                    if (activa == null && movimientos.any { it.obraId == 0L })
-                        Text("Incluye movimientos antiguos sin obra asignada en el saldo global. " +
-                             "No se incluyen como cobros de contratos.",
-                            color = AccentAmber, fontSize = 11.sp)
                 }
             }
+            val lista = presupuestos.filter { p ->
+                val c = controles.find { it.presupuestoId == p.id }
+                val pagado = movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }
+                when (filtroListado) {
+                    "Pendientes" -> c == null
+                    "Activas" -> c != null && c.estado != "Terminada"
+                    "Terminadas" -> c?.estado == "Terminada"
+                    "Por cobrar" -> c != null && saldoContrato(p.total, pagado) > 0
+                    else -> true
+                }
+            }
+            items(lista, key = { it.id }) { p ->
+                val c = controles.find { it.presupuestoId == p.id }
+                val pagado = movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }
+                val titulo = p.partidas.firstOrNull()?.nombre?.split(" / ")?.take(2)?.joinToString(" · ") ?: "Presupuesto"
+                Card(onClick = { obraSeleccionadaId = p.id; aviso = "" }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = BgCard)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(titulo, fontWeight = FontWeight.Bold, color = TextMain)
+                                Text(p.cliente + " · " + p.obra, fontSize = 12.sp, color = TextMuted)
+                            }
+                            Icon(Icons.Default.ChevronRight, "Abrir trabajo")
+                        }
+                        Text(c?.estado ?: "Presupuesto sin iniciar", color = if (c == null) AccentAmber else AccentGreen, fontSize = 12.sp)
+                        Text(formatoMontoObra(p.total), fontWeight = FontWeight.Bold, color = TextMain)
+                        if (c != null) Text("Cobrado: " + formatoMontoObra(pagado) + " · Pendiente: " + formatoMontoObra(saldoContrato(p.total, pagado)), fontSize = 12.sp, color = TextMuted)
+                        Text(if (c == null) "Abrir para iniciar trabajo" else "Administrar trabajo", color = AccentGreen, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (lista.isEmpty()) item { Text("No hay trabajos en esta categoría.", color = TextMuted) }
+            if (movimientos.any { it.obraId == 0L }) item { TextButton(onClick = { mostrarLegado = !mostrarLegado }) { Text(if (mostrarLegado) "Ocultar movimientos sin obra" else "Ver movimientos antiguos sin obra") } }
         }
-        if (activa != null) item {
-            BotonVoz("Registrar por voz", { texto ->
-                descripcionInput = ""; montoInput = ""; ingresoInput = false; tipoIngreso = "Abono cliente"; vozTexto = texto; mostrarMovimiento = true
-            }, Modifier.fillMaxWidth())
-            Button(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, contentDescription = null); Text("  Fotografiar boleta") }
+        if (seleccionado != null) item {
+            val p = seleccionado
+            val c = activa?.second
+            Text(p.partidas.firstOrNull()?.nombre?.split(" / ")?.take(2)?.joinToString(" · ") ?: "Presupuesto", color = TextMuted)
+            Card(colors = CardDefaults.cardColors(containerColor = BgCard)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(c?.estado ?: "Presupuesto sin iniciar", fontWeight = FontWeight.Bold, color = AccentGreen)
+                    Text("Importe: " + formatoMontoObra(p.total), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    if (c != null) {
+                        Text("Cobrado: " + formatoMontoObra(ingresos) + " · Gastos: " + formatoMontoObra(gastos), fontSize = 12.sp)
+                        Text("Pendiente: " + formatoMontoObra(saldoContrato(p.total, ingresos)), color = AccentAmber)
+                        Text(if (ingresos >= p.total && p.total > 0) "Pagado" else if (ingresos > 0) "Pago parcial" else "Sin pago recibido", fontSize = 12.sp)
+                    }
+                }
+            }
+            if (c == null) Button(onClick = {
+                presupuestoElegidoId = p.id; fechaInput = hoyObra(); plazoInput = "1"; anticipoInput = "0"; avanceInput = "0"; estadoInput = "En ejecución"; anticipoRecibido = false; aviso = ""; mostrarConfig = true
+            }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PlayArrow, null); Text(" Iniciar trabajo") }
+            else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { descripcionInput = "Abono del cliente"; montoInput = ""; ingresoInput = true; tipoIngreso = "Abono cliente"; vozTexto = ""; mostrarMovimiento = true }, modifier = Modifier.weight(1f)) { Text("Registrar cobro") }
+                    OutlinedButton(onClick = { descripcionInput = ""; montoInput = ""; ingresoInput = false; vozTexto = ""; mostrarMovimiento = true }, modifier = Modifier.weight(1f)) { Text("Registrar gasto") }
+                }
+                OutlinedButton(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, null); Text(" Fotografiar boleta") }
+                if (c.estado != "Terminada") {
+                    Button(onClick = { cobrarAlFinalizar = false; finalizar = true }, modifier = Modifier.fillMaxWidth()) { Text("Finalizar trabajo") }
+                    if (saldoContrato(p.total, ingresos) > 0) OutlinedButton(onClick = { cobrarAlFinalizar = true; finalizar = true }, modifier = Modifier.fillMaxWidth()) { Text("Finalizar y registrar pago total") }
+                }
+            }
+            OutlinedButton(onClick = { verPresupuesto = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Description, null); Text(" Ver presupuesto") }
         }
         if (activa != null) item {
             val (presupuesto, control) = activa
@@ -317,50 +360,20 @@ fun FinanzasPorObraScreen(
                 }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (activa == null) aviso = "Selecciona una obra antes de registrar movimientos."
-                    else {
-                        descripcionInput = ""; montoInput = ""; ingresoInput = true; vozTexto = ""
-                        tipoIngreso = "Abono cliente"; mostrarMovimiento = true
-                    }
-                }, enabled = activa != null,
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Gasto / abono", fontSize = 12.sp, maxLines = 1)
-                }
-                OutlinedButton(onClick = {
-                    presupuestoElegidoId = presupuestos.firstOrNull { p ->
-                        controles.none { it.presupuestoId == p.id }
-                    }?.id ?: 0L
-                    fechaInput = hoyObra(); plazoInput = "14"; anticipoInput = "25"
-                    estadoInput = "En ejecución"; avanceInput = "0"
-                anticipoRecibido = true; mostrarConfig = true
-                }, modifier = Modifier.weight(1f).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Icon(Icons.Default.Construction, contentDescription = null,
-                        modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Iniciar obra", fontSize = 12.sp, maxLines = 1)
-                }
-            }
-        }
         if (activa != null) item {
             Text("Gasto real acumulado: " + formatoMontoObra(gastos), color = TextMain)
             Text("Precio contratado menos gastos registrados: " + formatoMontoObra(activa.first.total - gastos), color = AccentGreen)
             Text("Resultado provisional; no es utilidad final ni reemplaza los costos presupuestados.", color = TextMuted, fontSize = 11.sp)
         }
-        item {
-            Text("Movimientos" + if (activa == null) " de todas las obras" else " de esta obra",
+        if (activa != null || (seleccionado == null && mostrarLegado)) item {
+            Text("Movimientos" + if (activa == null) " sin obra asignada" else " de esta obra",
                 fontWeight = FontWeight.Bold, color = TextMain)
         }
-        if (movimientosFiltrados.isEmpty()) item {
+        val visiblesMov = if (activa != null) movimientosFiltrados else if (seleccionado == null && mostrarLegado) movimientos.filter { it.obraId == 0L } else emptyList()
+        if (activa != null && visiblesMov.isEmpty()) item {
             Text("Sin movimientos reales registrados.", color = TextMuted)
         }
-        items(movimientosFiltrados, key = { it.id }) { m ->
+        items(visiblesMov, key = { it.id }) { m ->
             val nombreObra = presupuestos.find { it.id == m.obraId }
                 ?.let { it.obra.ifBlank { it.cliente } } ?: "Sin obra asignada"
             Card(colors = CardDefaults.cardColors(containerColor = BgCard)) {
@@ -421,18 +434,12 @@ fun FinanzasPorObraScreen(
             title = { Text("Datos de la obra") },
             text = {
                 Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (disponibles.isEmpty()) Text("Guarda primero un presupuesto en la pestaña Presupuesto.")
-                    else {
-                        Text("Presupuesto vinculado:", fontWeight = FontWeight.Bold)
-                        disponibles.forEach { p ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = presupuestoElegidoId == p.id,
-                                    onClick = { presupuestoElegidoId = p.id })
-                                Text(p.obra.ifBlank { p.cliente } + " · " + p.cliente,
-                                    modifier = Modifier.clickable { presupuestoElegidoId = p.id }, fontSize = 12.sp)
-                            }
-                        }
+                    val elegido = presupuestos.find { it.id == presupuestoElegidoId }
+                    if (elegido != null) {
+                        Text(elegido.cliente + " · " + elegido.obra, fontWeight = FontWeight.Bold)
+                        Text("Importe: " + formatoMontoObra(elegido.total))
                     }
+                    if (aviso.isNotBlank()) Text(aviso, color = AccentRed)
                     OutlinedTextField(fechaInput, { fechaInput = it },
                         label = { Text("Fecha de inicio DD/MM/AAAA") }, singleLine = true)
                     OutlinedTextField(plazoInput, { plazoInput = it },
@@ -442,7 +449,7 @@ fun FinanzasPorObraScreen(
                         label = { Text("Anticipo pactado (%)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("25", "30", "50").forEach { porcentaje ->
+                        listOf("0", "25", "50", "100").forEach { porcentaje ->
                             FilterChip(selected = anticipoInput == porcentaje,
                                 onClick = { anticipoInput = porcentaje },
                                 label = { Text("$porcentaje%") })
@@ -483,8 +490,28 @@ fun FinanzasPorObraScreen(
         )
     }
 
+    if (verPresupuesto && seleccionado != null) AlertDialog(onDismissRequest = { verPresupuesto = false }, title = { Text("Presupuesto · " + seleccionado.cliente) }, text = {
+        Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(seleccionado.obra)
+            seleccionado.partidas.forEach { item -> Text(item.nombre.substringAfterLast(" / ") + " · " + item.cantidad + " · " + formatoCLP(item.total)) }
+            val r = resumirPartidas(seleccionado.partidas, seleccionado.manoDeObra)
+            Text("Materiales: " + formatoCLPLargo(r.materiales)); Text("Mano de obra: " + formatoCLPLargo(r.mano)); Text("Servicios: " + formatoCLPLargo(r.servicios)); if (r.sinClasificar > 0) Text("Sin clasificar: " + formatoCLPLargo(r.sinClasificar))
+            Text("Total: " + formatoCLPLargo(r.total), fontWeight = FontWeight.Bold)
+        }
+    }, confirmButton = { TextButton(onClick = { verPresupuesto = false }) { Text("Cerrar") } })
+    if (finalizar && activa != null) {
+        val (p, c) = activa
+        val restante = saldoContrato(p.total, movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() })
+        AlertDialog(onDismissRequest = { finalizar = false }, title = { Text(if (cobrarAlFinalizar) "Finalizar y cobrar" else "Finalizar trabajo") }, text = { Text(p.cliente + " · " + p.obra + "\\n" + if (cobrarAlFinalizar) "Confirma que recibiste efectivamente " + formatoMontoObra(restante) else "Se marcará terminado sin registrar ningún pago.") }, confirmButton = { Button(onClick = {
+            if (cobrarAlFinalizar && restante > Int.MAX_VALUE) { aviso = "Monto fuera de rango"; finalizar = false } else {
+                if (cobrarAlFinalizar && restante > 0) movimientos.add(0, MovimientoObra(siguienteIdMovimiento(movimientos), "Pago final", "Pago final", restante.toInt(), true, p.id))
+                controles.removeAll { it.presupuestoId == p.id }; controles.add(c.copy(estado = "Terminada", avanceFisico = 100)); persistirControlObras(context, controles)
+                finalizar = false; aviso = "Trabajo finalizado."
+            }
+        }) { Text("Confirmar") } }, dismissButton = { TextButton(onClick = { finalizar = false }) { Text("Cancelar") } })
+    }
     if (mostrarBoleta && activa != null) CapturarBoleta(context, movimientos, { mostrarBoleta = false }) { detalle, monto, archivo, fecha ->
-        movimientos.add(0, MovimientoObra(System.currentTimeMillis(), detalle, "Gasto", monto, false, activa.first.id, archivo, fecha))
+        movimientos.add(0, MovimientoObra(siguienteIdMovimiento(movimientos), detalle, "Gasto", monto, false, activa.first.id, archivo, fecha))
         mostrarBoleta = false; aviso = "Boleta asociada a la obra."
     }
     verBoleta?.let { nombre ->
@@ -561,6 +588,7 @@ fun FinanzasPorObraScreen(
                             else "Monto efectivamente pagado (CLP)") },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    if (aviso.isNotBlank()) Text(aviso, color = AccentRed)
                     Text("El movimiento quedará asociado solo a esta obra.", color = TextMuted, fontSize = 11.sp)
                 }
             },
@@ -568,9 +596,11 @@ fun FinanzasPorObraScreen(
                 val valor = montoInput.replace(".", "").replace("$", "").trim().toIntOrNull()
                 if (valor == null || valor <= 0) {
                     aviso = "Ingresa un monto válido mayor que cero."
+                } else if (ingresoInput && valor.toLong() > saldoContrato(activa.first.total, movimientos.filter { it.obraId == activa.first.id && it.esIngreso }.sumOf { it.monto.toLong() })) {
+                    aviso = "El cobro supera el saldo pendiente. Revisa el monto."
                 } else {
                     movimientos.add(0, MovimientoObra(
-                        id = System.currentTimeMillis(),
+                        id = siguienteIdMovimiento(movimientos),
                         titulo = descripcionInput.ifBlank { if (ingresoInput) tipoIngreso else "Gasto de obra" },
                         categoria = if (ingresoInput) tipoIngreso else "Gasto",
                         monto = valor, esIngreso = ingresoInput, obraId = activa.first.id

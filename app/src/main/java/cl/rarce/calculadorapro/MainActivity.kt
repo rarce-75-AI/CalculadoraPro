@@ -314,7 +314,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                 navItems.forEach { (label, icon, index) ->
                     NavigationBarItem(
                         selected = selectedTab == index,
-                        onClick = { if (index == 1) { filtroObrasInicio = ""; abrirListadoObras = false }; selectedTab = index },
+                        onClick = { if (index == 1 && selectedTab != 1) { filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply() }; selectedTab = index },
                         icon = { Icon(icon, contentDescription = label) },
                         label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                         alwaysShowLabel = true,
@@ -375,6 +375,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     borradorModificado = borradorModificado,
                     onAgregarTrabajo = { selectedTab = 2 },
                     onAgregarPartida = { itemsPresupuesto.add(it) },
+                    onGestionarTrabajo = { id -> filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", id).apply(); selectedTab = 1 },
                     preciosPartida = preciosBase,
                     categoriasPartida = categoriasPrecios,
                     unidadesPartida = unidadesPrecios,
@@ -800,6 +801,7 @@ fun PresupuestoScreen(
     borradorModificado: Boolean,
     onAgregarTrabajo: () -> Unit,
     onAgregarPartida: (MaterialItem) -> Unit,
+    onGestionarTrabajo: (Long) -> Unit,
     preciosPartida: Map<String, Int>,
     categoriasPartida: Map<String, String>,
     unidadesPartida: Map<String, String>,
@@ -944,6 +946,7 @@ fun PresupuestoScreen(
                             color = AccentGreen, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text(guardado.fecha, color = TextMuted, fontSize = 11.sp)
                     }
+                    Button(onClick = { onGestionarTrabajo(guardado.id) }, modifier = Modifier.fillMaxWidth()) { Text(if (presupuestoConObraIniciada(context, guardado.id)) "Administrar trabajo" else "Iniciar / administrar trabajo") }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { presupuestoAbierto =
