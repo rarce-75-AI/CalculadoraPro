@@ -52,9 +52,15 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
     var registros by remember {mutableStateOf(runCatching { JSONArray(prefs.getString("cubicaciones_v1","[]")) }.getOrDefault(JSONArray()))}
     val actual=ficha
     val valores=remember(actual){mutableStateListOf<String>().apply {actual?.campos?.forEach {add(it.inicial)}}}
+    val guiaRestaurada=restaurar
     LaunchedEffect(actual,restaurar) { val j=restaurar; if(actual!=null && j!=null && j.optString("tipo")==actual.nombre){val a=j.optJSONArray("valores"); actual.campos.forEachIndexed { i, campo -> val anterior=a?.optString(i)?.takeIf{it.isNotBlank()} ?: j.optString("texto").lineSequence().firstOrNull{it.startsWith(campo.nombre+": ")}?.substringAfter(": "); if(anterior!=null) valores[i]=anterior }; restaurar=null} }
-    val resultado=actual?.let {Cubicaciones.evaluar(it,valores.toList())}
-    val texto=if(actual!=null && resultado!=null) buildString {appendLine("KIMORA · "+actual.nombre);actual.campos.forEachIndexed {i,c->appendLine(c.nombre+": "+valores[i])};appendLine("RESULTADOS");resultado.forEach {appendLine(it.nombre+": "+numeroCubicacion(it.cantidad)+" "+it.unidad)};appendLine(actual.nota)} else ""
+    val guia=remember(actual){EstadoGuiado(actual?.nombre.orEmpty())}
+    var avanzado by remember(actual){mutableStateOf(false)}
+    LaunchedEffect(actual,guiaRestaurada){if(actual!=null&&guiaRestaurada!=null){val j=guiaRestaurada.optJSONObject("guia");if(j!=null)guia.cargar(j) else guia.directo=true}}
+    val tipo=tipoGuiado(actual?.nombre.orEmpty())
+    val calculados=valores.toMutableList().apply {if(isNotEmpty() && tipo in listOf("volumen","superficie") && !guia.directo)this[0]=guia.valor()?.let{numeroGeo(it)}?:""}
+    val resultado=actual?.let {Cubicaciones.evaluar(it,calculados)}
+    val texto=if(actual!=null && resultado!=null) buildString {appendLine("KIMORA · "+actual.nombre);actual.campos.forEachIndexed {i,c->appendLine(c.nombre+": "+calculados[i])};appendLine("RESULTADOS");resultado.forEach {appendLine(it.nombre+": "+numeroCubicacion(it.cantidad)+" "+it.unidad)};appendLine(actual.nota)} else ""
     val exportar=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {uri->
         if(uri!=null && texto.isNotBlank()) aviso=runCatching {
             val pdf=android.graphics.pdf.PdfDocument()
@@ -75,10 +81,16 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
             if(lista.isEmpty())item{Text("Aún no hay cálculos guardados.")}
             item {OutlinedButton(onClick=onInicio,modifier=Modifier.fillMaxWidth()){Text("Nuevo cálculo")}}
         }else if(actual!=null){
-            items(actual.campos.size){i->OutlinedTextField(valores[i],{valores[i]=it},label={Text(actual.campos[i].nombre)},modifier=Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),trailingIcon={MicrofonoCampo("Dictar valor"){t->val n=Regex("""\d+(?:[.,]\d+)?""").find(t)?.value;if(n!=null)valores[i]=n}})}
+            val inicioAvanzado=when(tipo){"volumen","superficie"->1;"medidas"->when(actual.nombre){"Radier","Excavaciones","Volumen rectangular"->3;"Madera"->4;else->2};else->0}
+            item {
+                if(tipo=="volumen"||tipo=="superficie")EntradaGuiada(guia,valores[0],{valores[0]=it})
+                else if(tipo=="medidas")CamposCompactos(actual,valores,{i,v->valores[i]=v},guia)
+                if(inicioAvanzado<actual.campos.size)OutlinedButton(onClick={avanzado=!avanzado},modifier=Modifier.fillMaxWidth()){Text(if(avanzado)"Ocultar parámetros técnicos" else "Ajustar rendimientos y materiales")}
+            }
+            if(avanzado||inicioAvanzado==0)items((actual.campos.size-inicioAvanzado).coerceAtLeast(0)){j->val i=j+inicioAvanzado;OutlinedTextField(valores[i],{valores[i]=it},label={Text(actual.campos[i].nombre)},modifier=Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}
             item {if(resultado==null)Text("Revisa los valores ingresados.",color=AccentAmber)else Card(colors=CardDefaults.cardColors(containerColor=BgCard)){Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Materiales y cantidades",fontWeight=FontWeight.Bold);resultado.forEach{r->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(r.nombre,Modifier.weight(1f));Text(numeroCubicacion(r.cantidad)+" "+r.unidad,color=AccentGreen,fontWeight=FontWeight.Bold)}}}}}
             item {if(actual.nota.isNotBlank())Text(actual.nota,color=TextMuted,fontSize=12.sp)}
-            item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(enabled=resultado!=null,onClick={val nuevo=JSONArray(registros.toString());nuevo.put(JSONObject().put("tipo",actual.nombre).put("texto",texto).put("valores",JSONArray(valores.toList())).put("fecha",System.currentTimeMillis()));registros=nuevo;prefs.edit().putString("cubicaciones_v1",nuevo.toString()).apply();aviso="Cálculo guardado"},modifier=Modifier.weight(1f)){Text("Guardar")};OutlinedButton(enabled=resultado!=null,onClick={context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,texto)},"Compartir cálculo"))},modifier=Modifier.weight(1f)){Text("Compartir")}};OutlinedButton(enabled=resultado!=null,onClick={exportar.launch("Cubicacion_"+actual.nombre+".pdf")},modifier=Modifier.fillMaxWidth()){Text("Exportar PDF")};OutlinedButton(enabled=resultado!=null,onClick={resultado?.let{onPresupuesto(it,actual.nombre)}},modifier=Modifier.fillMaxWidth()){Text("Agregar a presupuesto (opcional)")}}
+            item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(enabled=resultado!=null,onClick={val nuevo=JSONArray(registros.toString());nuevo.put(JSONObject().put("tipo",actual.nombre).put("texto",texto).put("valores",JSONArray(calculados)).put("guia",guia.json()).put("fecha",System.currentTimeMillis()));registros=nuevo;prefs.edit().putString("cubicaciones_v1",nuevo.toString()).apply();aviso="Cálculo guardado"},modifier=Modifier.weight(1f)){Text("Guardar")};OutlinedButton(enabled=resultado!=null,onClick={context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,texto)},"Compartir cálculo"))},modifier=Modifier.weight(1f)){Text("Compartir")}};OutlinedButton(enabled=resultado!=null,onClick={exportar.launch("Cubicacion_"+actual.nombre+".pdf")},modifier=Modifier.fillMaxWidth()){Text("Exportar PDF")};OutlinedButton(enabled=resultado!=null,onClick={resultado?.let{onPresupuesto(it,actual.nombre)}},modifier=Modifier.fillMaxWidth()){Text("Agregar a presupuesto (opcional)")}}
         }
         if(aviso.isNotBlank())item{Text(aviso,color=AccentAmber)}
     }
