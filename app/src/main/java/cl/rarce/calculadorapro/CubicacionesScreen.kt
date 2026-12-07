@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -49,13 +50,16 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
     var historial by remember(inicial) {mutableStateOf(inicial.isBlank())}
     var restaurar by remember {mutableStateOf<JSONObject?>(null)}
     var aviso by remember {mutableStateOf("")}
-    var nombreGuardado by remember {mutableStateOf("")}
-    var idGuardado by remember {mutableStateOf("")}
+    var nombreGuardado by rememberSaveable(inicial) {mutableStateOf("")}
+    var idGuardado by rememberSaveable(inicial) {mutableStateOf("")}
+    var idBorrador by rememberSaveable(inicial) {mutableStateOf(IdentidadCalculo.idNuevo())}
+    var guardando by remember {mutableStateOf(false)}
     var dialogoGuardar by remember {mutableStateOf(false)}
     var nombreBorrador by remember {mutableStateOf("")}
     var buscar by remember {mutableStateOf("")}
     var eliminar by remember {mutableStateOf<JSONObject?>(null)}
-    var registros by remember {mutableStateOf(runCatching { JSONArray(prefs.getString("cubicaciones_v1","[]")) }.getOrDefault(JSONArray()))}
+    fun leerRegistros()=JSONArray(prefs.getString("cubicaciones_v1","[]") ?: "[]")
+    var registros by remember {mutableStateOf(runCatching { leerRegistros() }.getOrDefault(JSONArray()))}
     val actual=ficha
     val valores=remember(actual){mutableStateListOf<String>().apply {actual?.campos?.forEach {add(it.inicial)}}}
     val guia=remember(actual){EstadoGuiado(actual?.nombre.orEmpty())}
@@ -68,6 +72,7 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
             j.optJSONObject("guia")?.let{guia.cargar(it)}?:run{guia.directo=true}
             nombreGuardado=j.optString("nombre",actual.nombre)
             idGuardado=j.optString("id","legacy-"+j.optLong("fecha"))
+            idBorrador=idGuardado
             restaurar=null
         }
     }
@@ -83,22 +88,33 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
             }finally{pdf.close()};"PDF guardado"
         }.getOrElse{"Error al guardar PDF"}
     }
-    fun volver(){ficha=null;historial=true;aviso="";nombreGuardado="";idGuardado="";onInicio()}
-    fun verGuardados(){ficha=null;historial=true;nombreGuardado="";idGuardado="";onSeleccionar("")}
+    fun volver(){ficha=null;historial=true;aviso="";nombreGuardado="";idGuardado="";idBorrador=IdentidadCalculo.idNuevo();onInicio()}
+    fun verGuardados(){ficha=null;historial=true;nombreGuardado="";idGuardado="";idBorrador=IdentidadCalculo.idNuevo();onSeleccionar("")}
     fun guardar(nombre:String,copia:Boolean=false){
         val f=actual?:return
-        if(resultado==null||nombre.trim().isBlank())return
-        val id=if(copia||idGuardado.isBlank())java.util.UUID.randomUUID().toString() else idGuardado
-        val nuevo=JSONArray()
-        for(i in 0 until registros.length()){val j=registros.optJSONObject(i)?:continue;if(j.optString("id","legacy-"+j.optLong("fecha"))!=id)nuevo.put(j)}
-        nuevo.put(JSONObject().put("id",id).put("nombre",nombre.trim()).put("tipo",f.nombre).put("texto",texto.lineSequence().filterNot{it.startsWith("Nombre: ")}.toMutableList().apply{add(1,"Nombre: "+nombre.trim())}.joinToString("\n")).put("valores",JSONArray(calculados)).put("guia",guia.json()).put("fecha",System.currentTimeMillis()))
-        if(prefs.edit().putString("cubicaciones_v1",nuevo.toString()).commit()){registros=nuevo;idGuardado=id;nombreGuardado=nombre.trim();dialogoGuardar=false;aviso="Guardado en Historial: "+nombreGuardado}else aviso="No se pudo guardar. Inténtalo de nuevo."
+        // Read state at invocation, not just when the button was composed.
+        if(!dialogoGuardar||guardando||resultado==null||nombre.trim().isBlank())return
+        guardando=true
+        dialogoGuardar=false
+        try{
+            val id=if(copia)IdentidadCalculo.idNuevo() else idGuardado.ifBlank{idBorrador}
+            val registro=JSONObject().put("id",id).put("nombre",nombre.trim()).put("tipo",f.nombre).put("texto",texto.lineSequence().filterNot{it.startsWith("Nombre: ")}.toMutableList().apply{add(1,"Nombre: "+nombre.trim())}.joinToString("\n")).put("valores",JSONArray(calculados)).put("guia",guia.json()).put("fecha",System.currentTimeMillis())
+            // Never overwrite a newer on-disk list with a stale composition snapshot.
+            val disco=leerRegistros()
+            val anteriores=(0 until disco.length()).map{disco.getJSONObject(it)}
+            val lista=IdentidadCalculo.actualizar(anteriores,registro){it.optString("id","legacy-"+it.optLong("fecha"))}
+            val nuevo=JSONArray(lista)
+            if(!prefs.edit().putString("cubicaciones_v1",nuevo.toString()).commit())error("No se pudo guardar")
+            registros=nuevo;idGuardado=id;idBorrador=id;nombreGuardado=nombre.trim()
+            aviso="Guardado en Historial: "+nombreGuardado
+        }catch(e:Exception){aviso="No se pudo guardar. Los registros anteriores no se han reemplazado.";dialogoGuardar=true}
+        finally{guardando=false}
     }
-    if(dialogoGuardar)AlertDialog(onDismissRequest={dialogoGuardar=false},title={Text("Guardar cálculo")},text={Column{Text("Se guarda en Historial, sin agregarlo al presupuesto.");OutlinedTextField(nombreBorrador,{nombreBorrador=it},label={Text("Nombre del cálculo")},placeholder={Text("Ej. Pintura dormitorio Julio")},singleLine=true)}},confirmButton={TextButton(enabled=nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador)}){Text("Guardar")}},dismissButton={Row{if(idGuardado.isNotBlank())TextButton(enabled=nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador,true)}){Text("Guardar copia")};TextButton(onClick={dialogoGuardar=false}){Text("Cancelar")}}})
+    if(dialogoGuardar)AlertDialog(onDismissRequest={dialogoGuardar=false},title={Text("Guardar cálculo")},text={Column{Text("Se guarda en Historial, sin agregarlo al presupuesto.");OutlinedTextField(nombreBorrador,{nombreBorrador=it},label={Text("Nombre del cálculo")},placeholder={Text("Ej. Pintura dormitorio Julio")},singleLine=true)}},confirmButton={TextButton(enabled=!guardando&&nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador)}){Text(if(idGuardado.isBlank())"Guardar" else "Actualizar")}},dismissButton={Row{if(idGuardado.isNotBlank())TextButton(enabled=!guardando&&nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador,true)}){Text("Guardar copia")};TextButton(onClick={dialogoGuardar=false}){Text("Cancelar")}}})
     eliminar?.let{j->AlertDialog(onDismissRequest={eliminar=null},title={Text("Eliminar cálculo guardado")},text={Text(j.optString("nombre",j.optString("tipo")))},confirmButton={TextButton(onClick={val nuevo=JSONArray();for(i in 0 until registros.length()){val r=registros.optJSONObject(i)?:continue;if(r.optString("id","legacy-"+r.optLong("fecha"))!=j.optString("id","legacy-"+j.optLong("fecha")))nuevo.put(r)};if(prefs.edit().putString("cubicaciones_v1",nuevo.toString()).commit())registros=nuevo else aviso="No se pudo eliminar";eliminar=null}){Text("Eliminar")}},dismissButton={TextButton(onClick={eliminar=null}){Text("Cancelar")}})}
     BackHandler(enabled=actual!=null){volver()}
     LazyColumn(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        item {Row(verticalAlignment=Alignment.CenterVertically){if(actual!=null||historial)IconButton(onClick={volver()}){Icon(Icons.Default.ArrowBack,"Volver")};Text(actual?.nombre?:if(historial)"Cálculos guardados" else "Calculadora de materiales",fontWeight=FontWeight.Bold,fontSize=21.sp,color=TextMain)}}
+        item {Row(verticalAlignment=Alignment.CenterVertically){if(actual!=null||historial)IconButton(onClick={if(actual!=null&&inicial.isBlank())verGuardados() else volver()}){Icon(Icons.Default.ArrowBack,"Volver")};Text(actual?.nombre?:if(historial)"Cálculos guardados" else "Calculadora de materiales",fontWeight=FontWeight.Bold,fontSize=21.sp,color=TextMain)}}
         if(actual==null){
             item {Text("Tus cálculos guardados, independientes de los presupuestos.",color=TextMuted);OutlinedTextField(buscar,{buscar=it},label={Text("Buscar por nombre o tipo")},modifier=Modifier.fillMaxWidth(),singleLine=true)}
             val lista=(0 until registros.length()).mapNotNull{registros.optJSONObject(it)}.reversed().filter{j->VozObra.normalizar(j.optString("nombre")+" "+j.optString("tipo")).contains(VozObra.normalizar(buscar))}
@@ -115,7 +131,7 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
             if(avanzado||inicioAvanzado==0)items((actual.campos.size-inicioAvanzado).coerceAtLeast(0)){j->val i=j+inicioAvanzado;OutlinedTextField(valores[i],{valores[i]=it},label={Text(actual.campos[i].nombre)},modifier=Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))}
             item {if(resultado==null)Text("Revisa los valores ingresados.",color=AccentAmber)else Card(colors=CardDefaults.cardColors(containerColor=BgCard)){Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Materiales y cantidades",fontWeight=FontWeight.Bold);resultado.forEach{r->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(r.nombre,Modifier.weight(1f));Text(numeroCubicacion(r.cantidad)+" "+r.unidad,color=AccentGreen,fontWeight=FontWeight.Bold)}}}}}
             item {if(actual.nota.isNotBlank())Text(actual.nota,color=TextMuted,fontSize=12.sp)}
-            item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(enabled=resultado!=null,onClick={nombreBorrador=nombreGuardado.ifBlank{actual.nombre+" "+java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale("es","CL")).format(java.util.Date())};dialogoGuardar=true},modifier=Modifier.weight(1f)){Text("Guardar como")};OutlinedButton(enabled=resultado!=null,onClick={context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,texto)},"Compartir cálculo"))},modifier=Modifier.weight(1f)){Text("Compartir")}};OutlinedButton(enabled=resultado!=null,onClick={exportar.launch("Cubicacion_"+actual.nombre+".pdf")},modifier=Modifier.fillMaxWidth()){Text("Exportar PDF")};OutlinedButton(enabled=resultado!=null,onClick={resultado?.let{onPresupuesto(it,actual.nombre)}},modifier=Modifier.fillMaxWidth()){Text("Agregar a presupuesto (opcional)")};OutlinedButton(onClick={verGuardados()},modifier=Modifier.fillMaxWidth()){Text("Ver cálculos guardados (Historial)")}}
+            item {Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(enabled=resultado!=null,onClick={nombreBorrador=nombreGuardado.ifBlank{actual.nombre+" "+java.text.SimpleDateFormat("dd/MM/yyyy",java.util.Locale("es","CL")).format(java.util.Date())};dialogoGuardar=true},modifier=Modifier.weight(1f)){Text(if(idGuardado.isBlank())"Guardar como" else "Actualizar cálculo")};OutlinedButton(enabled=resultado!=null,onClick={context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="text/plain";putExtra(Intent.EXTRA_TEXT,texto)},"Compartir cálculo"))},modifier=Modifier.weight(1f)){Text("Compartir")}};OutlinedButton(enabled=resultado!=null,onClick={exportar.launch("Cubicacion_"+actual.nombre+".pdf")},modifier=Modifier.fillMaxWidth()){Text("Exportar PDF")};OutlinedButton(enabled=resultado!=null,onClick={resultado?.let{onPresupuesto(it,actual.nombre)}},modifier=Modifier.fillMaxWidth()){Text("Agregar a presupuesto (opcional)")};OutlinedButton(onClick={verGuardados()},modifier=Modifier.fillMaxWidth()){Text("Ver cálculos guardados (Historial)")}}
         }
         if(aviso.isNotBlank())item{Text(aviso,color=AccentAmber)}
     }
