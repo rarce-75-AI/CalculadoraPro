@@ -45,6 +45,8 @@ fun InicioObrasScreen(
     presupuestos: List<PresupuestoGuardado>,
     movimientos: List<MovimientoObra>,
     onFinanzas: () -> Unit,
+    onListadoObras: (String) -> Unit,
+    onAbrirObra: (Long) -> Unit,
     onTrabajos: () -> Unit,
     onPresupuestos: () -> Unit,
     onNuevoPresupuesto: () -> Unit,
@@ -75,13 +77,13 @@ fun InicioObrasScreen(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashboardDato("Obras activas", vigentes.size.toString(), AccentGreen, Modifier.weight(1f))
-                DashboardDato("Terminadas", terminadas.toString(), AccentBlue, Modifier.weight(1f))
+                DashboardDato("Obras activas", vigentes.size.toString(), AccentGreen, Modifier.weight(1f)) { onListadoObras("Activas") }
+                DashboardDato("Terminadas", terminadas.toString(), AccentBlue, Modifier.weight(1f)) { onListadoObras("Terminadas") }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashboardDato("Presupuestos", presupuestos.size.toString(), AccentAmber, Modifier.weight(1f))
-                DashboardDato("Por cobrar", moneyInicio(porCobrar), AccentRed, Modifier.weight(1f))
+                DashboardDato("Presupuestos", presupuestos.size.toString(), AccentAmber, Modifier.weight(1f), onPresupuestos)
+                DashboardDato("Por cobrar", moneyInicio(porCobrar), AccentRed, Modifier.weight(1f)) { onListadoObras("Por cobrar") }
             }
         }
         item {
@@ -100,33 +102,8 @@ fun InicioObrasScreen(
                         Text("Ingresos: " + moneyInicio(ingresos), color = AccentGreen, fontSize = 11.sp)
                         Text("Gastos: " + moneyInicio(gastos), color = AccentRed, fontSize = 11.sp)
                     }
-                    Text("Gráfico: proporción entre ingresos y gastos registrados; no representa utilidad.",
+                    Text("Saldo de caja; no es utilidad.",
                         color = TextMuted, fontSize = 10.sp)
-                }
-            }
-        }
-        item {
-            Text("Accesos rápidos", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Spacer(Modifier.height(5.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    AccesoInicio("Finanzas", "Cobros, anticipos y gastos",
-                        Icons.Default.AccountBalanceWallet, onFinanzas)
-                }
-                Box(Modifier.weight(1f)) {
-                    AccesoInicio("Trabajos", "Radier, pisos y partidas",
-                        Icons.Default.Construction, onTrabajos)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    AccesoInicio("Presupuestos", "Clientes y cotizaciones",
-                        Icons.Default.Description, onPresupuestos)
-                }
-                Box(Modifier.weight(1f)) {
-                    AccesoInicio("Precios", "Catálogo de materiales",
-                        Icons.Default.Inventory, onPrecios)
                 }
             }
         }
@@ -137,7 +114,7 @@ fun InicioObrasScreen(
             Text("Cuando inicies una obra desde Finanzas, aparecerá aquí.",
                 color = TextMuted, fontSize = 12.sp)
         }
-        vigentes.forEach { control ->
+        vigentes.take(2).forEach { control ->
             val p = presupuestos.find { it.id == control.presupuestoId }
             if (p != null) item(key = control.presupuestoId) {
                 val fmt = SimpleDateFormat("dd/MM/yyyy", Locale("es", "CL")).apply { isLenient = false }
@@ -146,7 +123,7 @@ fun InicioObrasScreen(
                 val porcentajePlazo = if (inicio > 0 && control.diasPlazo > 0)
                     (transcurridos.toFloat() / control.diasPlazo).coerceIn(0f, 1f) else 0f
                 Card(colors = CardDefaults.cardColors(containerColor = BgCard),
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onFinanzas)) {
+                    modifier = Modifier.fillMaxWidth().clickable { onAbrirObra(control.presupuestoId) }) {
                     Column(Modifier.fillMaxWidth().padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(p.obra.ifBlank { p.cliente }, color = TextMain, fontWeight = FontWeight.Bold)
@@ -163,15 +140,19 @@ fun InicioObrasScreen(
                 }
             }
         }
+        if (vigentes.size > 2) item { TextButton(onClick = { onListadoObras("Activas") }, modifier = Modifier.fillMaxWidth()) { Text("Ver todas las obras activas") } }
     }
 }
 
 @Composable
-private fun DashboardDato(etiqueta: String, valor: String, color: Color, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = BgCard),
+private fun DashboardDato(etiqueta: String, valor: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Card(modifier = modifier.clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = BgCard),
         shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(etiqueta, color = TextMuted, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(etiqueta, color = TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.ChevronRight, contentDescription = "Abrir " + etiqueta, tint = TextMuted, modifier = Modifier.size(16.dp))
+            }
             Text(valor, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }

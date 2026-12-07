@@ -26,6 +26,7 @@ fun EditorPartidaDirecta(
     var especialidad by remember { mutableStateOf<EspecialidadObra?>(null) }
     var servicio by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
+    var tipo by remember { mutableStateOf(TipoPartida.MANO) }
     var cantidad by remember { mutableStateOf("1") }
     var unidad by remember { mutableStateOf("servicio") }
     var precio by remember { mutableStateOf("") }
@@ -50,9 +51,11 @@ fun EditorPartidaDirecta(
                     TextButton(onClick = { especialidad = null; mostrarCatalogo = false }) { Text("← Cambiar especialidad") }
                     Text("Selecciona el servicio", fontWeight = FontWeight.Bold)
                     area.opciones.forEach { op ->
-                        FilterChip(selected = servicio == op, onClick = { servicio = op; descripcion = op; error = "" }, label = { Text(op) })
+                        FilterChip(selected = servicio == op, onClick = { servicio = op; descripcion = op; tipo = TipoPartida.MANO; error = "" }, label = { Text(op) })
                     }
                     if (servicio.isNotBlank()) {
+                        Text("¿Qué estás cobrando?", fontWeight = FontWeight.Bold)
+                        TipoPartida.opciones.forEach { t -> FilterChip(selected = tipo == t, onClick = { tipo = t }, label = { Text(t) }) }
                         OutlinedTextField(descripcion, { descripcion = it }, label = { Text("Descripción de la partida") }, trailingIcon = { MicrofonoCampo("Dictar descripción") { descripcion = it } }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(cantidad, { cantidad = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -64,11 +67,11 @@ fun EditorPartidaDirecta(
                             OutlinedTextField(buscar, { buscar = it }, label = { Text("Buscar material") }, modifier = Modifier.fillMaxWidth())
                             val encontrados = precios.keys.filter { buscar.isBlank() || it.contains(buscar, true) }.sortedWith(compareBy<String> { categorias[it] != area.categoria }.thenBy { it }).take(20)
                             encontrados.forEach { nombre ->
-                                TextButton(onClick = { descripcion = nombre; unidad = unidades[nombre] ?: "unidad"; precio = (precios[nombre] ?: 0).toString(); mostrarCatalogo = false }) { Text(nombre + " · " + formatoCLP(precios[nombre] ?: 0)) }
+                                TextButton(onClick = { descripcion = nombre; tipo = TipoPartida.MATERIAL; unidad = unidades[nombre] ?: "unidad"; precio = (precios[nombre] ?: 0).toString(); mostrarCatalogo = false }) { Text(nombre + " · " + formatoCLP(precios[nombre] ?: 0)) }
                             }
                         }
                         Text("Subtotal: " + (costo?.let { formatoCLP(it) } ?: "—"), color = AccentGreen, fontWeight = FontWeight.Bold)
-                        Text("El precio puede incluir instalación. No dupliques esa mano de obra en el campo general.", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("Si el precio incluye materiales e instalación, selecciona Servicio completo.", color = TextMuted, style = MaterialTheme.typography.bodySmall)
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -83,7 +86,7 @@ fun EditorPartidaDirecta(
                     else -> {
                         val cantidadTexto = java.math.BigDecimal.valueOf(q).stripTrailingZeros().toPlainString()
                         val limpio = descripcion.trim().replace(" / ", " - ")
-                        onAgregar(MaterialItem(area.nombre + " / " + servicio + " / " + limpio, cantidadTexto + " " + unidad.trim(), p!!, costo))
+                        onAgregar(MaterialItem(area.nombre + " / " + servicio + " / " + limpio, cantidadTexto + " " + unidad.trim(), p!!, costo, tipo))
                         agregadas++; agregadoTotal += costo.toLong()
                         servicio = ""; descripcion = ""; cantidad = "1"; unidad = "servicio"; precio = ""; error = ""; mostrarCatalogo = false
                     }

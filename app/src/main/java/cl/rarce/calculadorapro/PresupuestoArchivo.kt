@@ -38,7 +38,7 @@ fun cargarPresupuestos(context: Context): List<PresupuestoGuardado> =
                 (0 until detalles.length()).map { j ->
                     val p = detalles.getJSONObject(j)
                     MaterialItem(p.getString("nombre"), p.getString("cantidad"),
-                        p.getInt("precio"), p.getInt("total"))
+                        p.getInt("precio"), p.getInt("total"), TipoPartida.leer(p.optString("tipo")))
                 }
             )
         }.sortedByDescending { it.id }
@@ -51,7 +51,7 @@ fun guardarPresupuestos(context: Context, presupuestos: List<PresupuestoGuardado
         p.partidas.forEach { m ->
             partidas.put(JSONObject().apply {
                 put("nombre", m.nombre); put("cantidad", m.cantidad)
-                put("precio", m.precioUnitario); put("total", m.total)
+                put("precio", m.precioUnitario); put("total", m.total); put("tipo", m.tipo)
             })
         }
         array.put(JSONObject().apply {
@@ -113,9 +113,14 @@ fun exportarPresupuestoExcel(context: Context, uri: Uri, p: PresupuestoGuardado)
             rows += listOf("Obra", p.obra)
             rows += listOf("Fecha", p.fecha)
             rows += listOf("")
-            rows += listOf("Partida / Material", "Cantidad", "Precio unitario (CLP)", "Total (CLP)")
-            p.partidas.forEach { rows += listOf(it.nombre, it.cantidad, it.precioUnitario.toString(), it.total.toString()) }
-            rows += listOf("Mano de obra", "", "", p.manoDeObra.toString())
+            rows += listOf("Partida / Tipo", "Cantidad", "Precio unitario (CLP)", "Total (CLP)")
+            p.partidas.forEach { rows += listOf(it.nombre + " · " + it.tipo, it.cantidad, it.precioUnitario.toString(), it.total.toString()) }
+            if (p.manoDeObra > 0) rows += listOf("Mano de obra adicional", "", "", p.manoDeObra.toString())
+            val r = resumirPartidas(p.partidas, p.manoDeObra)
+            rows += listOf("Subtotal materiales", "", "", r.materiales.toString())
+            rows += listOf("Subtotal mano de obra", "", "", r.mano.toString())
+            rows += listOf("Subtotal servicios completos", "", "", r.servicios.toString())
+            if (r.sinClasificar > 0) rows += listOf("Sin clasificar", "", "", r.sinClasificar.toString())
             rows += listOf("TOTAL (CLP)", "", "", p.total.toString())
             val sheet = buildString {
                 append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -235,7 +240,7 @@ fun exportarPresupuestoPdf(context: Context, uri: Uri, p: PresupuestoGuardado) {
             detalles.forEach { item ->
                 space(43f)
                 line(item.nombre.substringAfterLast(" / "), 10f, dark, true)
-                line(item.cantidad + "  ·  Unitario: " + formatoCLP(item.precioUnitario) +
+                line(item.tipo + " · " + item.cantidad + "  ·  Unitario: " + formatoCLP(item.precioUnitario) +
                     "  ·  Importe: " + formatoCLP(item.total), 9f, muted)
                 y += 3f
             }
@@ -245,9 +250,11 @@ fun exportarPresupuestoPdf(context: Context, uri: Uri, p: PresupuestoGuardado) {
                 10f, green, true)
         }
         section("RESUMEN ECONÓMICO")
-        val subtotalMat = p.partidas.sumOf { it.total.toLong() }
-        line("Materiales y partidas: $" + "%,d".format(Locale("es", "CL"), subtotalMat) + " CLP", 11f)
-        line("Mano de obra: " + formatoCLP(p.manoDeObra), 11f)
+        val r = resumirPartidas(p.partidas, p.manoDeObra)
+        line("Materiales: " + formatoCLPLargo(r.materiales), 11f)
+        line("Mano de obra: " + formatoCLPLargo(r.mano), 11f)
+        line("Servicios completos: " + formatoCLPLargo(r.servicios), 11f)
+        if (r.sinClasificar > 0) line("Sin clasificar: " + formatoCLPLargo(r.sinClasificar), 11f)
         space(52f)
         rect(margin, y - 2f, width - margin, y + 42f, dark)
         text("TOTAL ESTIMADO", margin + 12f, y + 15f, 10f, android.graphics.Color.WHITE, true)

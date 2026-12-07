@@ -95,6 +95,8 @@ fun eliminarObraRegistrada(context: Context, presupuestoId: Long) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinanzasPorObraScreen(
+    filtroInicial: String = "",
+    mostrarListadoInicial: Boolean = false,
     presupuestos: List<PresupuestoGuardado>,
     movimientos: MutableList<MovimientoObra>
 ) {
@@ -115,7 +117,8 @@ fun FinanzasPorObraScreen(
         prefsVista.edit().putLong("finanzas_obra_seleccionada", obraSeleccionadaId).apply()
     }
     val activa = activas.find { it.first.id == obraSeleccionadaId }
-    var abrirSelector by remember { mutableStateOf(false) }
+    var abrirSelector by remember { mutableStateOf(mostrarListadoInicial) }
+    var filtroListado by remember { mutableStateOf(filtroInicial) }
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarMovimiento by remember { mutableStateOf(false) }
     var mostrarBoleta by remember { mutableStateOf(false) }
@@ -206,7 +209,7 @@ fun FinanzasPorObraScreen(
                     Text(if (activa == null) "Resumen general" else activa.first.cliente,
                         color = TextMuted, fontSize = 11.sp, maxLines = 1)
                 }
-                OutlinedButton(onClick = { abrirSelector = true },
+                OutlinedButton(onClick = { filtroListado = ""; abrirSelector = true },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier.height(36.dp)) {
                     Text("Elegir obra", fontSize = 12.sp)
@@ -236,7 +239,7 @@ fun FinanzasPorObraScreen(
                         }
                     }
                     HorizontalDivider(color = BorderSubtle)
-                    Text("Presupuestos de obras: " + formatoMontoObra(presupuestado),
+                    Text("Importe presupuestado (no cobrado): " + formatoMontoObra(presupuestado),
                         color = TextMain, fontSize = 12.sp)
                     Text("Pendiente por cobrar: " + formatoMontoObra(pendiente),
                         color = AccentAmber, fontWeight = FontWeight.Bold)
@@ -381,18 +384,30 @@ fun FinanzasPorObraScreen(
 
     if (abrirSelector) AlertDialog(
         onDismissRequest = { abrirSelector = false },
-        title = { Text("Seleccionar obra") },
+        title = { Text(if (filtroListado.isBlank()) "Seleccionar obra" else "Obras · " + filtroListado) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { obraSeleccionadaId = 0L; abrirSelector = false }) {
-                    Text("Todas las obras · Resumen general")
-                }
-                activas.forEach { (p, _) ->
-                    TextButton(onClick = { obraSeleccionadaId = p.id; abrirSelector = false }) {
-                        Text((p.obra.ifBlank { "Obra" } + " · " + p.cliente).take(65))
+                if (filtroListado.isBlank()) TextButton(onClick = { obraSeleccionadaId = 0L; abrirSelector = false }) { Text("Todas las obras · Resumen general") }
+                val lista = activas.filter { (p, c) ->
+                    when (filtroListado) {
+                        "Activas" -> c.estado != "Terminada"
+                        "Terminadas" -> c.estado == "Terminada"
+                        "Por cobrar" -> p.total > movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }
+                        else -> true
                     }
                 }
-                if (activas.isEmpty()) Text("Aún no hay obras iniciadas. Guarda un presupuesto y usa Iniciar obra.")
+                lista.forEach { (p, c) ->
+                    val cobros = movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }
+                    Card(onClick = { obraSeleccionadaId = p.id; abrirSelector = false }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(p.obra.ifBlank { p.cliente }, fontWeight = FontWeight.Bold)
+                            Text(p.cliente + " · " + c.estado, fontSize = 12.sp)
+                            Text("Presupuesto: " + formatoMontoObra(p.total), fontSize = 12.sp)
+                            Text("Por cobrar: " + formatoMontoObra((p.total - cobros).coerceAtLeast(0L)), color = AccentAmber)
+                        }
+                    }
+                }
+                if (lista.isEmpty()) Text("No hay obras en esta categoría.")
             }
         },
         confirmButton = { TextButton(onClick = { abrirSelector = false }) { Text("Cerrar") } }

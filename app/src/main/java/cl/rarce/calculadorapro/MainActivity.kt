@@ -54,7 +54,8 @@ data class MaterialItem(
     val nombre: String,
     val cantidad: String,
     val precioUnitario: Int,
-    val total: Int
+    val total: Int,
+    val tipo: String = TipoPartida.MATERIAL
 )
 
 data class MovimientoObra(
@@ -67,6 +68,8 @@ data class MovimientoObra(
     val comprobante: String = "",
     val fechaComprobante: String = ""
 )
+
+fun formatoCLPLargo(valor: Long): String = "$" + NumberFormat.getNumberInstance(Locale("es", "CL")).format(valor) + " CLP"
 
 fun formatoCLP(valor: Int): String {
     val format = NumberFormat.getNumberInstance(Locale("es", "CL"))
@@ -105,6 +108,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var filtroObrasInicio by remember { mutableStateOf("") }
+    var abrirListadoObras by remember { mutableStateOf(false) }
     var editorPresupuesto by remember { mutableStateOf(false) }
     var confirmarNuevoInicio by remember { mutableStateOf(false) }
 
@@ -129,7 +134,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                 for (i in 0 until data.length()) {
                     val x = data.getJSONObject(i)
                     lista.add(MaterialItem(x.getString("nombre"), x.getString("cantidad"),
-                        x.getInt("precio"), x.getInt("total")))
+                        x.getInt("precio"), x.getInt("total"), TipoPartida.leer(x.optString("tipo"))))
                 }
             }
         }
@@ -255,7 +260,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
         itemsPresupuesto.forEach { item ->
             data.put(JSONObject().apply {
                 put("nombre", item.nombre); put("cantidad", item.cantidad)
-                put("precio", item.precioUnitario); put("total", item.total)
+                put("precio", item.precioUnitario); put("total", item.total); put("tipo", item.tipo)
             })
         }
         prefs.edit().putString("presupuesto_items", data.toString()).apply()
@@ -309,7 +314,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                 navItems.forEach { (label, icon, index) ->
                     NavigationBarItem(
                         selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        onClick = { if (index == 1) { filtroObrasInicio = ""; abrirListadoObras = false }; selectedTab = index },
                         icon = { Icon(icon, contentDescription = label) },
                         label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
                         alwaysShowLabel = true,
@@ -331,13 +336,17 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     context = context,
                     presupuestos = presupuestosGuardados,
                     movimientos = movimientos,
-                    onFinanzas = { selectedTab = 1 },
+                    onFinanzas = { filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply(); selectedTab = 1 },
+                    onListadoObras = { filtro -> filtroObrasInicio = filtro; abrirListadoObras = true; prefs.edit().putLong("finanzas_obra_seleccionada", 0L).apply(); selectedTab = 1 },
+                    onAbrirObra = { id -> filtroObrasInicio = ""; abrirListadoObras = false; prefs.edit().putLong("finanzas_obra_seleccionada", id).apply(); selectedTab = 1 },
                     onTrabajos = { selectedTab = 2 },
                     onPresupuestos = { editorPresupuesto = false; selectedTab = 3 },
                     onNuevoPresupuesto = { nuevoDesdeInicio() },
                     onPrecios = { selectedTab = 4 }
                 )
                 1 -> FinanzasPorObraScreen(
+                    filtroInicial = filtroObrasInicio,
+                    mostrarListadoInicial = abrirListadoObras,
                     presupuestos = presupuestosGuardados,
                     movimientos = movimientos
                 )
@@ -403,6 +412,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     },
                     onGuardarEnFinanzas = { _ ->
                         // Nunca registrar una cotización como cobro; sólo abrir Finanzas.
+                        filtroObrasInicio = ""; abrirListadoObras = false
                         prefs.edit().putLong("finanzas_obra_seleccionada", presupuestoActivoId).apply()
                         selectedTab = 1
                     }
@@ -815,7 +825,8 @@ fun PresupuestoScreen(
     val context = LocalContext.current
     val totalMateriales = items.sumOf { it.total.toLong() }
     val totalManoObra = manoDeObra.toIntOrNull()?.coerceAtLeast(0) ?: 0
-    val granTotal = (totalMateriales.toLong() + totalManoObra.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val resumen = resumirPartidas(items, totalManoObra)
+    val granTotal = resumen.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var confirmarNuevo by remember { mutableStateOf(false) }
     var dictadoPresupuesto by remember { mutableStateOf("") }
     var agregarPartida by remember { mutableStateOf(false) }
@@ -839,6 +850,8 @@ fun PresupuestoScreen(
     var cantidadEditada by remember { mutableStateOf("") }
     var precioEditado by remember { mutableStateOf("") }
     var errorEdicion by remember { mutableStateOf("") }
+    var tipoEditado by remember { mutableStateOf(TipoPartida.PENDIENTE) }
+    var mostrarManoGeneral by remember { mutableStateOf(false) }
     val presupuestoActual = PresupuestoGuardado(
         presupuestoActivoId.takeIf { it != 0L } ?: System.currentTimeMillis(),
         cliente.trim(), obra.trim(), fechaPresupuesto(), totalManoObra, items.toList()
@@ -869,7 +882,10 @@ fun PresupuestoScreen(
             if (responsable.nombre.isNotBlank()) appendLine("Responsable: ${responsable.nombre}")
             if (responsable.telefono.isNotBlank()) appendLine("Teléfono: ${responsable.telefono}")
             p.partidas.forEach { appendLine("${it.nombre}: ${it.cantidad} — ${formatoCLP(it.total)}") }
-            appendLine("Mano de obra: ${formatoCLP(p.manoDeObra)}")
+            if (p.manoDeObra > 0) appendLine("Mano de obra adicional: ${formatoCLP(p.manoDeObra)}")
+            val r = resumirPartidas(p.partidas, p.manoDeObra)
+            appendLine("Subtotal materiales: ${formatoCLPLargo(r.materiales)} · Mano de obra: ${formatoCLPLargo(r.mano)} · Servicios: ${formatoCLPLargo(r.servicios)}")
+            if (r.sinClasificar > 0) appendLine("Sin clasificar: ${formatoCLPLargo(r.sinClasificar)}")
             appendLine("TOTAL: ${formatoCLP(p.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())}")
         }
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -988,8 +1004,10 @@ fun PresupuestoScreen(
                                 Text(formatoCLP(partida.total), color = TextMain, fontSize = 12.sp)
                             }
                         }
-                        Text("Mano de obra: ${formatoCLP(guardado.manoDeObra)}",
-                            color = TextMuted, fontSize = 12.sp)
+                        val r = resumirPartidas(guardado.partidas, guardado.manoDeObra)
+                        Text("Materiales: ${formatoCLPLargo(r.materiales)} · Mano de obra: ${formatoCLPLargo(r.mano)}", color = TextMuted, fontSize = 12.sp)
+                        Text("Servicios completos: ${formatoCLPLargo(r.servicios)}", color = TextMuted, fontSize = 12.sp)
+                        if (r.sinClasificar > 0) Text("Sin clasificar: ${formatoCLPLargo(r.sinClasificar)} · Edita las partidas para clasificarlas.", color = AccentAmber, fontSize = 12.sp)
                         TextButton(onClick = { presupuestoAEliminar = guardado.id }) {
                             Text("Eliminar presupuesto", color = AccentRed, fontSize = 11.sp)
                         }
@@ -1040,15 +1058,7 @@ fun PresupuestoScreen(
                         label = { Text("Nombre / Dirección de la obra") },
                         trailingIcon = { MicrofonoCampo("Dictar obra", onObraChange) },
                         modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(
-                        value = manoDeObra,
-                        onValueChange = onManoDeObraChange,
-                        label = { Text("Mano de Obra (CLP)") },
-                        trailingIcon = { MicrofonoCampo("Dictar mano de obra") { VozObra.monto(it)?.let { valor -> onManoDeObraChange(valor.toString()) } } },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
+
                 }
             }
         }
@@ -1102,7 +1112,7 @@ fun PresupuestoScreen(
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(item.nombre.substringAfterLast(" / "), color = TextMain, fontSize = 12.sp)
-                                            Text(item.cantidad + " · " + formatoCLP(item.total),
+                                            Text(item.tipo + " · " + item.cantidad + " · " + formatoCLP(item.total),
                                                 color = TextMuted, fontSize = 11.sp)
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
@@ -1110,7 +1120,7 @@ fun PresupuestoScreen(
                                                 itemEditando = indexed.index to item
                                                 cantidadEditada = item.cantidad.substringBefore(" ").replace(',', '.')
                                                 precioEditado = item.precioUnitario.toString()
-                                                errorEdicion = ""
+                                                errorEdicion = ""; tipoEditado = item.tipo
                                             }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                                                 modifier = Modifier.height(32.dp)) {
                                                 Text("Editar", color = AccentGreen, fontSize = 11.sp)
@@ -1126,9 +1136,18 @@ fun PresupuestoScreen(
                             }
                         }
                     }
-                    if (totalManoObra > 0) {
-                        Text("Mano de obra: " + formatoCLP(totalManoObra), color = TextMuted, fontSize = 12.sp)
+                    HorizontalDivider(color = BorderSubtle)
+                    Text("Materiales: " + formatoCLPLargo(resumen.materiales), color = TextMain)
+                    Text("Mano de obra: " + formatoCLPLargo(resumen.mano), color = TextMain)
+                    Text("Servicios completos: " + formatoCLPLargo(resumen.servicios), color = TextMain)
+                    if (resumen.sinClasificar > 0 || items.any { it.tipo == TipoPartida.PENDIENTE }) {
+                        Text("Sin clasificar: " + formatoCLPLargo(resumen.sinClasificar), color = AccentAmber)
+                        Text("Las partidas antiguas conservan su precio. Edita cada una para indicar su tipo.", color = TextMuted, fontSize = 12.sp)
                     }
+                    if (totalManoObra > 0) Text("Incluye mano de obra adicional de " + formatoCLP(totalManoObra), color = TextMuted, fontSize = 12.sp)
+                    TextButton(onClick = { mostrarManoGeneral = !mostrarManoGeneral }) { Text(if (mostrarManoGeneral) "Ocultar mano de obra adicional" else "Agregar / editar mano de obra adicional") }
+                    if (mostrarManoGeneral) OutlinedTextField(manoDeObra, onManoDeObraChange, label = { Text("Mano de obra adicional (CLP)") }, trailingIcon = { MicrofonoCampo("Dictar mano de obra") { VozObra.monto(it)?.let { valor -> onManoDeObraChange(valor.toString()) } } }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    if (mostrarManoGeneral) Text("Solo agrega costos de mano de obra que no estén incluidos en otras partidas.", color = TextMuted, fontSize = 12.sp)
                 }
             }
             if (mensaje.isNotBlank()) Text(mensaje, color = AccentAmber, fontSize = 12.sp)
@@ -1155,6 +1174,7 @@ fun PresupuestoScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     if (cliente.isBlank()) mensaje = "Ingresa el nombre del cliente."
+                    else if (resumen.total > Int.MAX_VALUE || manoDeObra.toIntOrNull()?.let { it < 0 } == true || (manoDeObra.isNotBlank() && manoDeObra.toIntOrNull() == null)) mensaje = "Revisa los montos del presupuesto."
                     else { onGuardar(); mensaje = "Presupuesto guardado en este teléfono."; onMostrarEditor(false) }
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Save, contentDescription = null)
@@ -1205,7 +1225,9 @@ fun PresupuestoScreen(
                         items.forEach {
                             appendLine("• ${it.nombre} (${it.cantidad}): ${formatoCLP(it.total)}")
                         }
-                        appendLine("• Mano de Obra: ${formatoCLP(totalManoObra)}")
+                        if (totalManoObra > 0) appendLine("• Mano de obra adicional: ${formatoCLP(totalManoObra)}")
+                        appendLine("Materiales: ${formatoCLPLargo(resumen.materiales)} · Mano de obra: ${formatoCLPLargo(resumen.mano)} · Servicios: ${formatoCLPLargo(resumen.servicios)}")
+                        if (resumen.sinClasificar > 0) appendLine("Sin clasificar: ${formatoCLPLargo(resumen.sinClasificar)}")
                         appendLine("-----------------------------")
                         appendLine("*TOTAL ESTIMADO: ${formatoCLP(granTotal)}*")
                     }
@@ -1245,11 +1267,13 @@ fun PresupuestoScreen(
     itemEditando?.let { (indice, item) ->
         AlertDialog(
             onDismissRequest = { itemEditando = null },
-            title = { Text("Ajustar material") },
+            title = { Text("Editar partida") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(item.nombre.substringAfterLast(" / "),
                         fontWeight = FontWeight.Bold, color = TextMain)
+                    Text("Tipo de partida", fontWeight = FontWeight.Bold)
+                    TipoPartida.opciones.forEach { tipo -> FilterChip(selected = tipoEditado == tipo, onClick = { tipoEditado = tipo }, label = { Text(tipo) }) }
                     Text("Cantidad original: " + item.cantidad,
                         color = TextMuted, fontSize = 12.sp)
                     val unidad = item.cantidad.substringAfter(" ", "").trim()
@@ -1283,6 +1307,7 @@ fun PresupuestoScreen(
                     val costo = if (cantidad != null && precio != null)
                         kotlin.math.ceil(cantidad * precio.toDouble()) else Double.NaN
                     when {
+                        tipoEditado !in TipoPartida.opciones -> errorEdicion = "Selecciona el tipo de partida."
                         cantidad == null || !cantidad.isFinite() || cantidad <= 0 ->
                             errorEdicion = "Ingresa una cantidad válida mayor que cero."
                         entero && cantidad % 1.0 != 0.0 ->
@@ -1298,7 +1323,7 @@ fun PresupuestoScreen(
                             onActualizarItem(indice, item.copy(
                                 cantidad = (numero + " " + unidad).trim(),
                                 precioUnitario = precio!!,
-                                total = costo.toInt()
+                                total = costo.toInt(), tipo = tipoEditado
                             ))
                             mensaje = "Material actualizado. Guarda el presupuesto para conservar los cambios."
                             itemEditando = null
