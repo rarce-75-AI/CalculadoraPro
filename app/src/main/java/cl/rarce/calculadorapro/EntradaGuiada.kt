@@ -25,7 +25,8 @@ fun tipoGuiado(nombre:String):String=when(nombre){
     "Radier","Piso flotante","Tabiques","Techumbre","Excavaciones","Volumen rectangular","Volumen cilíndrico","Madera"->"medidas"
     else->""
 }
-class MedidaGuiada(a:String="",b:String="",val nombre:String="Superficie") {
+class MedidaGuiada(a:String="",b:String="",nombre:String="Superficie") {
+    var nombre by mutableStateOf(nombre)
     var largo by mutableStateOf(a)
     var ancho by mutableStateOf(b)
     var unidadL by mutableStateOf("m")
@@ -108,10 +109,12 @@ fun EntradaGuiada(estado:EstadoGuiado,valorDirecto:String,onDirecto:(String)->Un
     if(!volumen){
         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){TextButton(onClick={estado.superficies.add(MedidaGuiada(nombre=if(estado.nombre=="Pintura"||estado.nombre=="Albañilería")"Muro" else "Superficie"))}){Text(if(estado.nombre=="Pintura"||estado.nombre=="Albañilería")"+ Muro" else "+ Superficie")};if(estado.nombre=="Pintura")TextButton(onClick={estado.superficies.add(MedidaGuiada(nombre="Cielo"))}){Text("+ Cielo")}}
         if(estado.nombre in listOf("Pintura","Cerámica","Albañilería","Impermeabilización")){
-            Row{TextButton(onClick={estado.vanos.add(MedidaGuiada(nombre="Puerta"))}){Text("- Puerta")};TextButton(onClick={estado.vanos.add(MedidaGuiada(nombre="Ventana"))}){Text("- Ventana")}}
-            estado.vanos.forEach{m->Column{Row(verticalAlignment=Alignment.CenterVertically){Text(m.nombre+" (descuento)",modifier=Modifier.weight(1f));TextButton(onClick={estado.vanos.remove(m)}){Text("Quitar")}};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){CampoMedida("Ancho",m.largo,{m.largo=it},m.unidadL,{m.unidadL=it},Modifier.weight(1f));CampoMedida("Alto",m.ancho,{m.ancho=it},m.unidadA,{m.unidadA=it},Modifier.weight(1f))}}}
+            Text("Descontar superficies",fontWeight=FontWeight.Bold,color=TextMain)
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Puerta","Ventana","Otro").forEach{n->OutlinedButton(onClick={estado.vanos.add(MedidaGuiada(nombre=n))},modifier=Modifier.weight(1f),contentPadding=PaddingValues(4.dp)){Text("− "+n,fontSize=12.sp)}}}
+            estado.vanos.forEach{m->Column{Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(m.nombre,{m.nombre=it},label={Text("Nombre del descuento")},modifier=Modifier.weight(1f),singleLine=true);TextButton(onClick={estado.vanos.remove(m)}){Text("Quitar")}};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){CampoMedida("Ancho",m.largo,{m.largo=it},m.unidadL,{m.unidadL=it},Modifier.weight(1f));CampoMedida("Alto",m.ancho,{m.ancho=it},m.unidadA,{m.unidadA=it},Modifier.weight(1f))}}}
         }
     }else CampoMedida("Espesor / altura",estado.espesor,{estado.espesor=it},estado.unidadE,{estado.unidadE=it},Modifier.fillMaxWidth())
+    if(!volumen){val bruta=estado.superficies.map{it.area()};val descuentos=estado.vanos.map{it.area()};if(bruta.all{it!=null}&&descuentos.all{it!=null}){Text("Superficie bruta: "+fmtGeo(bruta.filterNotNull().sum())+" m²",color=TextMuted);Text("Descuentos: − "+fmtGeo(descuentos.filterNotNull().sum())+" m²",color=AccentAmber)}}
     val v=estado.valor()
     Text(if(v==null)"Completa las medidas; los descuentos no pueden superar la superficie." else (if(volumen)"Volumen calculado: " else "Superficie neta: ")+fmtGeo(v)+(if(volumen)" m³" else " m²"),fontWeight=FontWeight.Bold,color=if(v==null)AccentAmber else AccentGreen)
 }
