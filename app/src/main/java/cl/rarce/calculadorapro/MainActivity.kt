@@ -365,6 +365,10 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     onMostrarEditor = { editorPresupuesto = it },
                     borradorModificado = borradorModificado,
                     onAgregarTrabajo = { selectedTab = 2 },
+                    onAgregarPartida = { itemsPresupuesto.add(it) },
+                    preciosPartida = preciosBase,
+                    categoriasPartida = categoriasPrecios,
+                    unidadesPartida = unidadesPrecios,
                     cliente = nombreCliente,
                     onClienteChange = { nombreCliente = it },
                     obra = nombreObra,
@@ -785,6 +789,10 @@ fun PresupuestoScreen(
     onMostrarEditor: (Boolean) -> Unit,
     borradorModificado: Boolean,
     onAgregarTrabajo: () -> Unit,
+    onAgregarPartida: (MaterialItem) -> Unit,
+    preciosPartida: Map<String, Int>,
+    categoriasPartida: Map<String, String>,
+    unidadesPartida: Map<String, String>,
     cliente: String,
     onClienteChange: (String) -> Unit,
     obra: String,
@@ -805,11 +813,12 @@ fun PresupuestoScreen(
     onGuardarEnFinanzas: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    val totalMateriales = items.sumOf { it.total }
+    val totalMateriales = items.sumOf { it.total.toLong() }
     val totalManoObra = manoDeObra.toIntOrNull()?.coerceAtLeast(0) ?: 0
     val granTotal = (totalMateriales.toLong() + totalManoObra.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var confirmarNuevo by remember { mutableStateOf(false) }
     var dictadoPresupuesto by remember { mutableStateOf("") }
+    var agregarPartida by remember { mutableStateOf(false) }
     var presupuestoAEliminar by remember { mutableStateOf<Long?>(null) }
     var buscarPresupuesto by remember { mutableStateOf("") }
     val listaEstado = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -1045,7 +1054,14 @@ fun PresupuestoScreen(
         }
 
         if (mostrarEditor) item {
-            Button(onClick = onAgregarTrabajo, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Construction, contentDescription = null); Text("  Agregar trabajo / materiales") }
+            Text("¿Qué vas a cotizar?", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Button(onClick = { agregarPartida = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                Icon(Icons.Default.Add, contentDescription = null); Text("  Agregar servicio o material")
+            }
+            OutlinedButton(onClick = onAgregarTrabajo, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Calculate, contentDescription = null); Text("  Calcular materiales por medidas")
+            }
+            Text("Para cambios de grifería, electricidad, muebles o reparaciones, agrega directamente un servicio. Usa la calculadora solo cuando necesites cubicaciones.", color = TextMuted, fontSize = 12.sp)
         }
         if (mostrarEditor) item {
             Text("Detalle del presupuesto", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextMain)
@@ -1220,6 +1236,12 @@ fun PresupuestoScreen(
             }
         }
     }
+    if (agregarPartida) EditorPartidaDirecta(preciosPartida, categoriasPartida, unidadesPartida, totalMateriales + totalManoObra.toLong(), onCerrar = { agregarPartida = false }, onAgregar = { partida ->
+        onAgregarPartida(partida)
+        val grupo = partida.nombre.split(" / ").take(2).joinToString(" · ")
+        abiertos = abiertos + grupo
+        mensaje = "Partida agregada: " + partida.nombre.substringAfterLast(" / ")
+    })
     itemEditando?.let { (indice, item) ->
         AlertDialog(
             onDismissRequest = { itemEditando = null },
