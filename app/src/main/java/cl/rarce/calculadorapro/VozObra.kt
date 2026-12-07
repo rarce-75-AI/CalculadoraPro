@@ -61,3 +61,20 @@ fun BotonVoz(etiqueta: String, onTexto: (String) -> Unit, modifier: Modifier = M
     }) { Icon(Icons.Default.Mic, contentDescription = null); Text(" " + etiqueta) }
     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
 }
+
+@Composable
+fun MicrofonoCampo(etiqueta: String, onTexto: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val actual by rememberUpdatedState(onTexto)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { actual(it) }
+    }
+    IconButton(onClick = {
+        try { launcher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CL")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, etiqueta)
+        }) } catch (_: Exception) { android.widget.Toast.makeText(context, "Reconocimiento de voz no disponible", android.widget.Toast.LENGTH_LONG).show() }
+    }) { Icon(Icons.Default.Mic, contentDescription = etiqueta, tint = AccentGreen) }
+}

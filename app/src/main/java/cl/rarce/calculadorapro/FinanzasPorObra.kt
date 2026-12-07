@@ -248,6 +248,12 @@ fun FinanzasPorObraScreen(
             }
         }
         if (activa != null) item {
+            BotonVoz("Registrar por voz", { texto ->
+                descripcionInput = ""; montoInput = ""; ingresoInput = false; tipoIngreso = "Abono cliente"; vozTexto = texto; mostrarMovimiento = true
+            }, Modifier.fillMaxWidth())
+            Button(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, contentDescription = null); Text("  Fotografiar boleta") }
+        }
+        if (activa != null) item {
             val (presupuesto, control) = activa
             val faltanDias = diasRestantesObra(control.fechaInicio, control.diasPlazo)
             val anticipoExigido = presupuesto.total * control.anticipoPorcentaje / 100L
@@ -340,7 +346,6 @@ fun FinanzasPorObraScreen(
             }
         }
         if (activa != null) item {
-            Button(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, contentDescription = null); Text("  Fotografiar boleta / comprobante") }
             Text("Gasto real acumulado: " + formatoMontoObra(gastos), color = TextMain)
             Text("Precio contratado menos gastos registrados: " + formatoMontoObra(activa.first.total - gastos), color = AccentGreen)
             Text("Resultado provisional; no es utilidad final ni reemplaza los costos presupuestados.", color = TextMuted, fontSize = 11.sp)

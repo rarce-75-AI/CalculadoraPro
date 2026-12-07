@@ -304,7 +304,7 @@ fun ConfiguradorObraScreen(
         item {
             Text("Configurar trabajo", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = TextMain)
             var dictado by remember { mutableStateOf("") }
-            BotonVoz("Dictar medidas", { dictado = it })
+            BotonVoz("Dictar tipo de trabajo y medidas", { dictado = it }, Modifier.fillMaxWidth())
             if (dictado.isNotBlank()) {
                 Text("Reconocido: " + dictado, color = TextMuted)
                 TextButton(onClick = {

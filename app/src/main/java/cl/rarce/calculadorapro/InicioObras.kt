@@ -47,6 +47,7 @@ fun InicioObrasScreen(
     onFinanzas: () -> Unit,
     onTrabajos: () -> Unit,
     onPresupuestos: () -> Unit,
+    onNuevoPresupuesto: () -> Unit,
     onPrecios: () -> Unit
 ) {
     val obras = cargarControlObras(context)
@@ -67,6 +68,10 @@ fun InicioObrasScreen(
             Text("Cálculo de Obra", fontSize = 23.sp, color = TextMain, fontWeight = FontWeight.ExtraBold)
             Text("Inicio · Control de trabajos y presupuestos",
                 color = TextMuted, fontSize = 12.sp)
+        }
+        item {
+            Button(onClick = onNuevoPresupuesto, modifier = Modifier.fillMaxWidth().height(50.dp)) { Icon(Icons.Default.Add, contentDescription = null); Text("  Nuevo presupuesto", fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = onTrabajos, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Icon(Icons.Default.Mic, contentDescription = null); Text("  Calcular trabajo por voz") }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

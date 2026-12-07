@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var editorPresupuesto by remember { mutableStateOf(false) }
+    var confirmarNuevoInicio by remember { mutableStateOf(false) }
 
     // Estado de Finanzas de Obra
     val context = LocalContext.current
@@ -169,6 +171,16 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
         nombreObra = ""
         manoDeObra = "0"
         itemsPresupuesto.clear()
+        // El configurador también pertenece al presupuesto anterior.
+        context.getSharedPreferences("calculo_obra_borrador_v1", Context.MODE_PRIVATE).edit().clear().apply()
+        editorPresupuesto = true
+    }
+    val guardadoActivo = presupuestosGuardados.find { it.id == presupuestoActivoId }
+    val borradorModificado = if (guardadoActivo == null) nombreCliente.isNotBlank() || nombreObra.isNotBlank() || itemsPresupuesto.isNotEmpty() || (manoDeObra.toIntOrNull() ?: 0) != 0
+        else nombreCliente != guardadoActivo.cliente || nombreObra != guardadoActivo.obra || itemsPresupuesto.toList() != guardadoActivo.partidas || (manoDeObra.toIntOrNull() ?: 0) != guardadoActivo.manoDeObra
+    fun nuevoDesdeInicio() {
+        if (borradorModificado) confirmarNuevoInicio = true
+        else { crearNuevoPresupuesto(); selectedTab = 3 }
     }
 
     // Lista de Precios Base Editables (Chile)
@@ -273,14 +285,9 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
         topBar = {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("KIMORA · Calculadora de Obra", color = TextMain, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                var menuTema by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menuTema = true }) { Icon(if (temaOscuroActivo) Icons.Default.DarkMode else Icons.Default.LightMode, "Cambiar tema", tint = TextMain) }
-                    DropdownMenu(expanded = menuTema, onDismissRequest = { menuTema = false }) {
-                        listOf("Sistema", "Claro", "Oscuro").forEach { opcion ->
-                            DropdownMenuItem(text = { Text(if (modoTema == opcion) "✓ $opcion" else opcion) }, onClick = { onTema(opcion); menuTema = false })
-                        }
-                    }
+                IconButton(onClick = { onTema(if (temaOscuroActivo) "Claro" else "Oscuro") }) {
+                    Icon(if (temaOscuroActivo) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        if (temaOscuroActivo) "Activar tema claro" else "Activar tema oscuro", tint = TextMain)
                 }
             }
         },
@@ -323,7 +330,8 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     movimientos = movimientos,
                     onFinanzas = { selectedTab = 1 },
                     onTrabajos = { selectedTab = 2 },
-                    onPresupuestos = { selectedTab = 3 },
+                    onPresupuestos = { editorPresupuesto = false; selectedTab = 3 },
+                    onNuevoPresupuesto = { nuevoDesdeInicio() },
                     onPrecios = { selectedTab = 4 }
                 )
                 1 -> FinanzasPorObraScreen(
@@ -341,6 +349,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                             itemsPresupuesto.removeAll { it.nombre.startsWith(prefijo) }
                         }
                         itemsPresupuesto.addAll(nuevosItems.distinctBy { it.nombre })
+                        editorPresupuesto = true
                         selectedTab = 3
                     },
                     yaAgregado = { grupo ->
@@ -349,6 +358,10 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     onCatalogo = { selectedTab = 4 }
                 )
                 3 -> PresupuestoScreen(
+                    mostrarEditor = editorPresupuesto,
+                    onMostrarEditor = { editorPresupuesto = it },
+                    borradorModificado = borradorModificado,
+                    onAgregarTrabajo = { selectedTab = 2 },
                     cliente = nombreCliente,
                     onClienteChange = { nombreCliente = it },
                     obra = nombreObra,
@@ -357,7 +370,7 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
                     presupuestosGuardados = presupuestosGuardados,
                     onGuardar = { guardarActual() },
                     onNuevo = { crearNuevoPresupuesto() },
-                    onAbrir = { abrirGuardado(it) },
+                    onAbrir = { abrirGuardado(it); editorPresupuesto = true },
                     onEliminar = { id ->
                         if (presupuestoConObraIniciada(context, id)) {
                             false
@@ -391,6 +404,13 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
             }
         }
     }
+    if (confirmarNuevoInicio) AlertDialog(
+        onDismissRequest = { confirmarNuevoInicio = false },
+        title = { Text("¿Crear otro presupuesto?") },
+        text = { Text("Hay cambios sin guardar. Puedes cancelar y guardar el borrador antes de empezar otro.") },
+        confirmButton = { Button(onClick = { confirmarNuevoInicio = false; crearNuevoPresupuesto(); selectedTab = 3 }) { Text("Descartar y crear") } },
+        dismissButton = { TextButton(onClick = { confirmarNuevoInicio = false; editorPresupuesto = true; selectedTab = 3 }) { Text("Volver al borrador") } }
+    )
 }
 
 // ==========================================
@@ -758,6 +778,10 @@ fun CalculadorasScreen(
 // ==========================================
 @Composable
 fun PresupuestoScreen(
+    mostrarEditor: Boolean,
+    onMostrarEditor: (Boolean) -> Unit,
+    borradorModificado: Boolean,
+    onAgregarTrabajo: () -> Unit,
     cliente: String,
     onClienteChange: (String) -> Unit,
     obra: String,
@@ -782,9 +806,13 @@ fun PresupuestoScreen(
     val totalManoObra = manoDeObra.toIntOrNull()?.coerceAtLeast(0) ?: 0
     val granTotal = (totalMateriales.toLong() + totalManoObra.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     var confirmarNuevo by remember { mutableStateOf(false) }
+    var dictadoPresupuesto by remember { mutableStateOf("") }
     var presupuestoAEliminar by remember { mutableStateOf<Long?>(null) }
     var buscarPresupuesto by remember { mutableStateOf("") }
-    var mostrarEditor by remember { mutableStateOf(items.isNotEmpty() && presupuestoActivoId == 0L) }
+    val listaEstado = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(mostrarEditor, presupuestoActivoId) { listaEstado.scrollToItem(0) }
+    var abrirPendiente by remember { mutableStateOf<Long?>(null) }
+    fun nuevo() { if (borradorModificado) confirmarNuevo = true else { onNuevo(); onMostrarEditor(true) } }
     var presupuestoAbierto by remember { mutableStateOf<Long?>(null) }
     var destinoExportacion by remember { mutableStateOf<PresupuestoGuardado?>(null) }
     var mensaje by remember { mutableStateOf("") }
@@ -847,26 +875,27 @@ fun PresupuestoScreen(
             it.id.toString().contains(buscarPresupuesto)
     }.sortedByDescending { it.id }
 
+    androidx.activity.compose.BackHandler(enabled = mostrarEditor) { onMostrarEditor(false) }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        state = listaEstado,
+        modifier = Modifier.fillMaxSize().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        if (!mostrarEditor) item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Presupuestos", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextMain)
-                TextButton(onClick = { confirmarNuevo = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Nuevo", fontSize = 12.sp)
-                }
+                Button(onClick = { nuevo() }) { Icon(Icons.Default.Add, contentDescription = null); Text(" Nuevo") }
             }
+            if (borradorModificado || presupuestoActivoId != 0L || items.isNotEmpty()) OutlinedButton(onClick = { onMostrarEditor(true) }, modifier = Modifier.fillMaxWidth()) { Text("Continuar presupuesto actual") }
+            if (mensaje.isNotBlank()) Text(mensaje, color = AccentAmber)
             OutlinedTextField(value = buscarPresupuesto, onValueChange = { buscarPresupuesto = it },
                 label = { Text("Buscar cliente u obra") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
             if (encontrados.isEmpty())
                 Text("Aún no hay presupuestos guardados.", color = TextMuted, fontSize = 12.sp)
         }
-        items(encontrados, key = { it.id }) { guardado ->
+        if (!mostrarEditor) items(encontrados, key = { it.id }) { guardado ->
             val conceptos = guardado.partidas.map { item ->
                 val partes = item.nombre.split(" / ")
                 if (partes.size >= 3) partes.take(2).joinToString(" · ") else "Otros trabajos"
@@ -898,8 +927,8 @@ fun PresupuestoScreen(
                             Text(if (mostrarDetalle) "Cerrar" else "Abrir", fontSize = 11.sp)
                         }
                         TextButton(onClick = {
-                            onAbrir(guardado.id); mostrarEditor = true
-                            mensaje = "Editando presupuesto de ${guardado.cliente}."
+                            if (borradorModificado && presupuestoActivoId != guardado.id) abrirPendiente = guardado.id
+                            else { if (presupuestoActivoId != guardado.id) onAbrir(guardado.id); onMostrarEditor(true); mensaje = "Editando presupuesto de ${guardado.cliente}." }
                         }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp),
                             modifier = Modifier.height(34.dp)) {
                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -956,18 +985,64 @@ fun PresupuestoScreen(
                 }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(if (presupuestoActivoId == 0L) "Borrador actual" else "Presupuesto en edición",
-                    color = TextMain, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                TextButton(onClick = { mostrarEditor = !mostrarEditor },
-                    contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text(if (mostrarEditor) "Ocultar edición" else "Mostrar edición", fontSize = 12.sp)
-                    Icon(if (mostrarEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null, modifier = Modifier.size(18.dp))
+        if (mostrarEditor) item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onMostrarEditor(false) }) { Icon(Icons.Default.ArrowBack, "Volver a presupuestos") }
+                Text(if (presupuestoActivoId == 0L) "Nuevo presupuesto" else "Editar presupuesto", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            }
+            Text("Completa los datos y agrega los trabajos.", color = TextMuted)
+            if (mensaje.isNotBlank()) Text(mensaje, color = AccentAmber)
+        }
+        if (mostrarEditor) item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = BgCard),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Datos del cliente", fontWeight = FontWeight.Bold, color = TextMain)
+                    BotonVoz("Dictar datos del presupuesto", { dictadoPresupuesto = it }, Modifier.fillMaxWidth())
+                    if (dictadoPresupuesto.isNotBlank()) {
+                        Text("Reconocido: " + dictadoPresupuesto, color = TextMuted)
+                        TextButton(onClick = {
+                            val texto = dictadoPresupuesto
+                            val c = Regex("""(?i)cliente\s*[:]?\s*(.+?)(?=\s+(?:obra|direcci[oó]n|mano de obra)\b|$)""").find(texto)?.groupValues?.get(1)?.trim()
+                            val ob = Regex("""(?i)(?:obra|direcci[oó]n)\s*[:]?\s*(.+?)(?=\s+mano de obra\b|$)""").find(texto)?.groupValues?.get(1)?.trim()
+                            if (!c.isNullOrBlank()) onClienteChange(c)
+                            if (!ob.isNullOrBlank() && !texto.startsWith("mano de obra", true)) onObraChange(ob)
+                            if (texto.contains("mano de obra", true)) VozObra.monto(texto.substringAfter("mano de obra", ""))?.let { onManoDeObraChange(it.toString()) }
+                            if (c == null && ob == null && !texto.contains("mano de obra", true)) mensaje = "Usa: cliente, obra o mano de obra. También puedes dictar cada campo."
+                            dictadoPresupuesto = ""
+                        }) { Text("Aplicar y revisar") }
+                        TextButton(onClick = { dictadoPresupuesto = "" }) { Text("Descartar") }
+                    }
+                    OutlinedTextField(
+                        value = cliente,
+                        onValueChange = onClienteChange,
+                        label = { Text("Nombre del cliente") },
+                        trailingIcon = { MicrofonoCampo("Dictar cliente", onClienteChange) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(value = obra, onValueChange = onObraChange,
+                        label = { Text("Nombre / Dirección de la obra") },
+                        trailingIcon = { MicrofonoCampo("Dictar obra", onObraChange) },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(
+                        value = manoDeObra,
+                        onValueChange = onManoDeObraChange,
+                        label = { Text("Mano de Obra (CLP)") },
+                        trailingIcon = { MicrofonoCampo("Dictar mano de obra") { VozObra.monto(it)?.let { valor -> onManoDeObraChange(valor.toString()) } } },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
                 }
             }
+        }
+
+        if (mostrarEditor) item {
+            Button(onClick = onAgregarTrabajo, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Construction, contentDescription = null); Text("  Agregar trabajo / materiales") }
         }
         if (mostrarEditor) item {
             Text("Detalle del presupuesto", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextMain)
@@ -1041,35 +1116,6 @@ fun PresupuestoScreen(
         }
 
         if (mostrarEditor) item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = BgCard),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = cliente,
-                        onValueChange = onClienteChange,
-                        label = { Text("Nombre del cliente") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    OutlinedTextField(value = obra, onValueChange = onObraChange,
-                        label = { Text("Nombre / Dirección de la obra") },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(
-                        value = manoDeObra,
-                        onValueChange = onManoDeObraChange,
-                        label = { Text("Mano de Obra (CLP)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
-                }
-            }
-        }
-
-        if (mostrarEditor) item {
             Card(colors = CardDefaults.cardColors(containerColor = BgCard),
                 modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1090,7 +1136,7 @@ fun PresupuestoScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     if (cliente.isBlank()) mensaje = "Ingresa el nombre del cliente."
-                    else { onGuardar(); mensaje = "Presupuesto guardado en este teléfono." }
+                    else { onGuardar(); mensaje = "Presupuesto guardado en este teléfono."; onMostrarEditor(false) }
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Save, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -1106,7 +1152,7 @@ fun PresupuestoScreen(
                         else { destinoExportacion = null; pdfLauncher.launch("Presupuesto_" + cliente.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(35) + ".pdf") }
                     }, modifier = Modifier.weight(1f)) { Text("PDF") }
                 }
-                OutlinedButton(onClick = { confirmarNuevo = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { nuevo() }, modifier = Modifier.fillMaxWidth()) {
                     Text("+ Nuevo presupuesto")
                 }
             }
@@ -1161,7 +1207,7 @@ fun PresupuestoScreen(
             }
         }
 
-        item {
+        if (mostrarEditor && presupuestoActivoId != 0L) item {
             OutlinedButton(
                 onClick = { onGuardarEnFinanzas(granTotal) },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -1253,10 +1299,13 @@ fun PresupuestoScreen(
             title = { Text("¿Crear nuevo presupuesto?") },
             text = { Text("Se limpiará el borrador actual. Guarda primero si quieres conservarlo.") },
             confirmButton = { Button(onClick = {
-                onNuevo(); mostrarEditor = true; presupuestoAbierto = null
+                onNuevo(); onMostrarEditor(true); presupuestoAbierto = null; dictadoPresupuesto = ""; abiertos = emptySet()
                 confirmarNuevo = false; mensaje = "Nuevo presupuesto listo."
             }) { Text("Crear nuevo") } },
             dismissButton = { TextButton(onClick = { confirmarNuevo = false }) { Text("Cancelar") } })
+    }
+    abrirPendiente?.let { id ->
+        AlertDialog(onDismissRequest = { abrirPendiente = null }, title = { Text("Cambios sin guardar") }, text = { Text("Abrir otro presupuesto reemplazará el borrador actual.") }, confirmButton = { Button(onClick = { onAbrir(id); onMostrarEditor(true); abrirPendiente = null }) { Text("Descartar y abrir") } }, dismissButton = { TextButton(onClick = { abrirPendiente = null }) { Text("Cancelar") } })
     }
     presupuestoAEliminar?.let { id ->
         AlertDialog(onDismissRequest = { presupuestoAEliminar = null },
