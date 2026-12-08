@@ -43,6 +43,17 @@ fun EditorPartidaDirecta(
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (agregadas > 0) Text("$agregadas partidas agregadas al presupuesto.", color = AccentGreen, fontWeight = FontWeight.Bold)
+                BotonVoz("Dictar producto o servicio", { texto ->
+                    val d = DictadoObra.partida(texto)
+                    especialidad = categoriasDirectas.firstOrNull { it.categoria == d.categoria } ?: categoriasDirectas.last()
+                    servicio = if (d.esServicio) "Servicio dictado" else "Producto dictado"
+                    descripcion = d.nombre
+                    tipo = if (d.esServicio) TipoPartida.MANO else TipoPartida.MATERIAL
+                    cantidad = d.cantidad?.toString() ?: ""
+                    unidad = d.unidad
+                    precio = d.unitario?.toString() ?: ""
+                    error = "Revisa los datos reconocidos antes de agregar."
+                }, Modifier.fillMaxWidth())
                 if (area == null) {
                     categoriasDirectas.forEach { e ->
                         OutlinedButton(onClick = { especialidad = e; servicio = ""; descripcion = ""; cantidad = "1"; unidad = "servicio"; precio = ""; error = "" }, modifier = Modifier.fillMaxWidth()) { Text(e.nombre) }

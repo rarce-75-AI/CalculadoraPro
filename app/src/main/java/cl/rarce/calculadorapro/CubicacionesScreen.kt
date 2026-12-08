@@ -64,6 +64,7 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
     val valores=remember(actual){mutableStateListOf<String>().apply {actual?.campos?.forEach {add(it.inicial)}}}
     val guia=remember(actual){EstadoGuiado(actual?.nombre.orEmpty())}
     var avanzado by remember(actual){mutableStateOf(false)}
+    var dictado by remember(actual){mutableStateOf<String?>(null)}
     LaunchedEffect(actual,restaurar) {
         val j=restaurar
         if(actual!=null&&j!=null&&j.optString("tipo")==actual.nombre){
@@ -112,6 +113,14 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
     }
     if(dialogoGuardar)AlertDialog(onDismissRequest={dialogoGuardar=false},title={Text("Guardar cálculo")},text={Column{Text("Se guarda en Historial, sin agregarlo al presupuesto.");OutlinedTextField(nombreBorrador,{nombreBorrador=it},label={Text("Nombre del cálculo")},placeholder={Text("Ej. Pintura dormitorio Julio")},singleLine=true)}},confirmButton={TextButton(enabled=!guardando&&nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador)}){Text(if(idGuardado.isBlank())"Guardar" else "Actualizar")}},dismissButton={Row{if(idGuardado.isNotBlank())TextButton(enabled=!guardando&&nombreBorrador.isNotBlank(),onClick={guardar(nombreBorrador,true)}){Text("Guardar copia")};TextButton(onClick={dialogoGuardar=false}){Text("Cancelar")}}})
     eliminar?.let{j->AlertDialog(onDismissRequest={eliminar=null},title={Text("Eliminar cálculo guardado")},text={Text(j.optString("nombre",j.optString("tipo")))},confirmButton={TextButton(onClick={val nuevo=JSONArray();for(i in 0 until registros.length()){val r=registros.optJSONObject(i)?:continue;if(r.optString("id","legacy-"+r.optLong("fecha"))!=j.optString("id","legacy-"+j.optLong("fecha")))nuevo.put(r)};if(prefs.edit().putString("cubicaciones_v1",nuevo.toString()).commit())registros=nuevo else aviso="No se pudo eliminar";eliminar=null}){Text("Eliminar")}},dismissButton={TextButton(onClick={eliminar=null}){Text("Cancelar")}})}
+    dictado?.let { voz -> if (actual != null) {
+        val sugeridos = DictadoObra.medidas(voz, actual)
+        AlertDialog(onDismissRequest={dictado=null},title={Text("Revisar medidas reconocidas")},text={Column {
+            Text(voz)
+            sugeridos.forEach { (i,v) -> Text(actual.campos[i].nombre + ": " + v) }
+            Text(if(sugeridos.isEmpty()) "No se identificaron medidas con unidades explícitas. Ingresa los datos manualmente." else "Los campos no reconocidos conservan su valor. Verifica todos los parámetros antes de calcular.")
+        }},confirmButton={TextButton(enabled=sugeridos.isNotEmpty(),onClick={sugeridos.forEach{(i,v)->valores[i]=v};if(0 in sugeridos && tipo in listOf("volumen","superficie"))guia.directo=true;avanzado=true;dictado=null;aviso="Medidas aplicadas. Revisa todos los parámetros."}){Text("Aplicar medidas")}},dismissButton={TextButton(onClick={dictado=null}){Text("Cancelar")}})
+    }}
     BackHandler(enabled=actual!=null){volver()}
     LazyColumn(Modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         item {Row(verticalAlignment=Alignment.CenterVertically){if(actual!=null||historial)IconButton(onClick={if(actual!=null&&inicial.isBlank())verGuardados() else volver()}){Icon(Icons.Default.ArrowBack,"Volver")};Text(actual?.nombre?:if(historial)"Cálculos guardados" else "Calculadora de materiales",fontWeight=FontWeight.Bold,fontSize=21.sp,color=TextMain)}}
@@ -124,6 +133,7 @@ fun CubicacionesScreen(inicial:String,onSeleccionar:(String)->Unit,onPresupuesto
         }else if(actual!=null){
             val inicioAvanzado=when(tipo){"volumen","superficie"->1;"medidas"->when(actual.nombre){"Radier","Excavaciones","Volumen rectangular"->3;"Madera"->4;else->2};else->0}
             item {
+                BotonVoz("Dictar medidas y parámetros", { dictado=it }, Modifier.fillMaxWidth())
                 if(tipo=="volumen"||tipo=="superficie")EntradaGuiada(guia,valores[0],{valores[0]=it})
                 else if(tipo=="medidas")CamposCompactos(actual,valores,{i,v->valores[i]=v},guia)
                 if(inicioAvanzado<actual.campos.size)OutlinedButton(onClick={avanzado=!avanzado},modifier=Modifier.fillMaxWidth()){Text(if(avanzado)"Ocultar parámetros técnicos" else "Ajustar rendimientos y materiales")}

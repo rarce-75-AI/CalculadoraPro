@@ -119,6 +119,9 @@ fun FinanzasPorObraScreen(
     val activa = activas.find { it.first.id == obraSeleccionadaId }
     var abrirSelector by remember { mutableStateOf(false) }
     var filtroListado by remember { mutableStateOf(filtroInicial) }
+    var filtroMenu by remember { mutableStateOf(false) }
+    var abiertas by remember { mutableStateOf(setOf<Long>()) }
+    var categoriaGasto by remember { mutableStateOf("Gasto") }
     var mostrarConfig by remember { mutableStateOf(false) }
     var mostrarMovimiento by remember { mutableStateOf(false) }
     var mostrarBoleta by remember { mutableStateOf(false) }
@@ -229,10 +232,14 @@ fun FinanzasPorObraScreen(
                     }
                 }
                 Text("Activas: "+controles.count{it.estado!="Terminada"}+" · Terminadas: "+controles.count{it.estado=="Terminada"}+" · Sin iniciar: "+presupuestos.count{p->controles.none{it.presupuestoId==p.id}},fontSize=12.sp,color=TextMuted)
-                listOf(listOf("", "Pendientes"), listOf("Activas", "Terminadas"), listOf("Por cobrar")).forEach { fila ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        fila.forEach { filtro ->
-                            FilterChip(selected = filtroListado == filtro, onClick = { filtroListado = filtro }, label = { Text(filtro.ifBlank { "Todos" }) })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Listado de obras", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    Box {
+                        OutlinedButton(onClick = { filtroMenu = true }) { Text(filtroListado.ifBlank { "Todos" }); Icon(Icons.Default.ExpandMore, null) }
+                        DropdownMenu(expanded = filtroMenu, onDismissRequest = { filtroMenu = false }) {
+                            listOf("", "Pendientes", "Activas", "Terminadas", "Por cobrar").forEach { filtro ->
+                                DropdownMenuItem(text = { Text(filtro.ifBlank { "Todos" }) }, onClick = { filtroListado = filtro; filtroMenu = false })
+                            }
                         }
                     }
                 }
@@ -252,20 +259,31 @@ fun FinanzasPorObraScreen(
                 val c = controles.find { it.presupuestoId == p.id }
                 val pagado = movimientos.filter { it.obraId == p.id && it.esIngreso }.sumOf { it.monto.toLong() }
                 val titulo = p.partidas.firstOrNull()?.nombre?.split(" / ")?.take(2)?.joinToString(" · ") ?: "Presupuesto"
-                Card(onClick = { obraSeleccionadaId = p.id; aviso = "" }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = BgCard)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                val abierta = p.id in abiertas
+                val egresos = movimientos.filter { it.obraId == p.id && !it.esIngreso }.sumOf { it.monto.toLong() }
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = BgCard)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { abiertas = if (abierta) abiertas - p.id else abiertas + p.id }, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(titulo, fontWeight = FontWeight.Bold, color = TextMain)
-                                Text(p.cliente + " · " + p.obra, fontSize = 12.sp, color = TextMuted)
+                                Text(titulo.substringAfterLast(" · "), fontWeight = FontWeight.Bold, color = TextMain, fontSize = 14.sp)
+                                Text(p.cliente, fontSize = 12.sp, color = TextMuted)
+                                Text(c?.estado ?: "Sin iniciar", color = if (c == null) AccentAmber else AccentGreen, fontSize = 11.sp)
                             }
-                            Icon(Icons.Default.ChevronRight, "Abrir trabajo")
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(formatoMontoObra(p.total), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                if (c != null) Text("Pendiente: " + formatoMontoObra(saldoContrato(p.total,pagado)), fontSize = 10.sp, color = AccentAmber)
+                            }
+                            Icon(if (abierta) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (abierta) "Contraer obra" else "Desplegar obra")
                         }
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                            Text(c?.estado ?: "Sin iniciar", color = if (c == null) AccentAmber else AccentGreen, fontSize = 12.sp)
-                            Text(formatoMontoObra(p.total), fontWeight = FontWeight.Bold, color = TextMain,fontSize=13.sp)
+                        if (abierta) {
+                            Divider()
+                            Text(titulo + " · " + p.obra, color = TextMuted, fontSize = 12.sp)
+                            if (c != null) {
+                                Text("Cobrado: " + formatoMontoObra(pagado) + " · Gastos: " + formatoMontoObra(egresos), fontSize = 12.sp)
+                                Text("Avance físico: " + c.avanceFisico + "%", fontSize = 12.sp)
+                            }
+                            OutlinedButton(onClick = { obraSeleccionadaId = p.id; aviso = "" }, modifier = Modifier.fillMaxWidth()) { Text(if (c == null) "Ver e iniciar trabajo" else "Gestionar obra") }
                         }
-                        if (c != null) Text(if(pagado>=p.total) "Pagado" else "Por cobrar: " + formatoMontoObra(saldoContrato(p.total,pagado)), fontSize=11.sp,color=if(pagado>=p.total) AccentGreen else AccentAmber)
                     }
                 }
             }
@@ -293,7 +311,7 @@ fun FinanzasPorObraScreen(
             else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { descripcionInput = "Abono del cliente"; montoInput = ""; ingresoInput = true; tipoIngreso = "Abono cliente"; vozTexto = ""; mostrarMovimiento = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Cobro") }
-                    OutlinedButton(onClick = { descripcionInput = ""; montoInput = ""; ingresoInput = false; vozTexto = ""; mostrarMovimiento = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Gasto") }
+                    OutlinedButton(onClick = { descripcionInput = ""; montoInput = ""; ingresoInput = false; vozTexto = ""; categoriaGasto = "Gasto"; mostrarMovimiento = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Gasto") }
                 }
                 OutlinedButton(onClick = { mostrarBoleta = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CameraAlt, null); Text(" Fotografiar boleta") }
                 if (c.estado != "Terminada") {
@@ -582,10 +600,13 @@ fun FinanzasPorObraScreen(
                                 ingresoInput = true; tipoIngreso = if (t.contains("anticipo")) "Anticipo" else "Abono cliente"
                             }
                             descripcionInput = vozTexto
-                            montoInput = VozObra.monto(vozTexto)?.toString() ?: ""
+                            val sugerencia = DictadoObra.partida(vozTexto)
+                            if (!ingresoInput) categoriaGasto = sugerencia.categoria
+                            montoInput = sugerencia.total?.toString() ?: ""
                             vozTexto = ""
                         }) { Text("Aplicar dictado") }
                     }
+                    if (!ingresoInput) OutlinedTextField(categoriaGasto, { categoriaGasto = it }, label = { Text("Categoría del gasto") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(descripcionInput, { descripcionInput = it },
                         label = { Text("Detalle del movimiento") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
@@ -608,7 +629,7 @@ fun FinanzasPorObraScreen(
                     movimientos.add(0, MovimientoObra(
                         id = siguienteIdMovimiento(movimientos),
                         titulo = descripcionInput.ifBlank { if (ingresoInput) tipoIngreso else "Gasto de obra" },
-                        categoria = if (ingresoInput) tipoIngreso else "Gasto",
+                        categoria = if (ingresoInput) tipoIngreso else categoriaGasto,
                         monto = valor, esIngreso = ingresoInput, obraId = activa.first.id
                     ))
                     mostrarMovimiento = false

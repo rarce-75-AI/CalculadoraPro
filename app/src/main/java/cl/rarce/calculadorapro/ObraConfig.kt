@@ -25,7 +25,7 @@ import java.util.Locale
 val categoriasObra = listOf(
     "Cerámicas y pisos", "Hormigón y áridos", "Tabiquería", "Maderas",
     "Sanitarios y grifería", "Cocinas y lavaplatos", "Techumbres",
-    "Electricidad", "Pinturas", "Instalaciones", "Carpintería y herrajes", "Reparaciones", "Instalaciones de gas", "Jardinería y exteriores", "Otros"
+    "Electricidad", "Pinturas", "Instalaciones", "Carpintería y herrajes", "Reparaciones", "Instalaciones de gas", "Jardinería y exteriores", "Transporte", "Mano de obra", "Otros"
 )
 val tiposTrabajo = listOf(
     "Radier", "Piso cerámico", "Piso flotante", "Tabique", "Muro",
@@ -75,6 +75,16 @@ fun CatalogoObraScreen(
         Button(onClick = { editar(null) }, modifier = Modifier.fillMaxWidth()) {
             Text("+ Agregar producto o servicio")
         }
+        BotonVoz("Dictar producto o servicio", { texto ->
+            val d = DictadoObra.partida(texto)
+            val existente = precios.keys.firstOrNull { VozObra.normalizar(it) == VozObra.normalizar(d.nombre) && unidades[it] == d.unidad }
+            editar(existente)
+            nombre = existente ?: d.nombre
+            categoria = d.categoria
+            unidad = d.unidad
+            precio = d.unitario?.toString() ?: ""
+            aviso = if (existente != null) "Artículo existente: confirma si deseas actualizar su precio." else "Revisa la categoría, unidad y precio unitario antes de guardar."
+        }, Modifier.fillMaxWidth())
         OutlinedTextField(value = query, onValueChange = { query = it },
             label = { Text("Buscar material o categoría") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
@@ -135,7 +145,7 @@ fun CatalogoObraScreen(
                     aviso = when {
                         n.isBlank() || unidad.isBlank() -> "Nombre y unidad obligatorios."
                         p == null || p < 0 -> "Precio inválido. Usa 0 si no hay precio."
-                        n != original && precios.containsKey(n) -> "El artículo ya existe."
+                        precios.keys.any { it != original && VozObra.normalizar(it) == VozObra.normalizar(n) } -> "El artículo ya existe."
                         else -> {
                             original?.takeIf { it != n }?.let {
                                 precios.remove(it); categorias.remove(it); unidades.remove(it)
