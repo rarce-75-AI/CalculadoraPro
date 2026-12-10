@@ -11,8 +11,8 @@ android {
         applicationId = "cl.rarce.calculadorapro"
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.7.3"
+        versionCode = 33
+        versionName = "0.7.4"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -37,7 +37,8 @@ android {
     buildTypes {
         release {
             if (canSignRelease) signingConfig = signingConfigs.getByName("calcProRelease")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

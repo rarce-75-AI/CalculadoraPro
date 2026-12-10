@@ -1,14 +1,14 @@
 name: Compilar Cálculo de Obra APK y AAB
 on:
   push:
-    branches: [main, 'kimora/v0.6-voz-boletas']
+    branches: ['kimora/calculadora-play-r8']
   workflow_dispatch:
 jobs:
   android:
-    if: github.ref == 'refs/heads/kimora/v0.6-voz-boletas'
+    if: github.ref == 'refs/heads/kimora/calculadora-play-r8'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -39,7 +39,7 @@ jobs:
           echo "CALCPRO_KEY_ALIAS=$CALCPRO_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "CALCPRO_KEY_PASSWORD=$CALCPRO_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Compilar APK y AAB firmados
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:bundleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease
       - name: Verificar identidad y firma de los paquetes
         run: |
           test -s app/build/outputs/apk/release/app-release.apk
@@ -48,30 +48,31 @@ jobs:
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -E '^package:|^application-label:'
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "name='cl.rarce.calculadorapro'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "versionCode='32'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "versionCode='33'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "targetSdkVersion:'36'"
-      - name: Publicar en GitHub Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Medir DEX y registrar suma de los paquetes
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Calculadora-de-Obra-v0.7.3.apk
-          cp app/build/outputs/bundle/release/app-release.aab Calculadora-de-Obra-v0.7.3.aab
-          cp app/build/outputs/apk/debug/app-debug.apk Calculadora-de-Obra-v0.7.3-DEV.apk
-          TAG="calculadora-de-obra-v0.7.3"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "La versión ya existe: actualizar APK y AAB sin duplicar la publicación."
-            gh release upload "$TAG" \
-              Calculadora-de-Obra-v0.7.3.apk \
-              Calculadora-de-Obra-v0.7.3.aab \
-              Calculadora-de-Obra-v0.7.3-DEV.apk \
-              --clobber
-          else
-            gh release create "$TAG" \
-              Calculadora-de-Obra-v0.7.3.apk \
-              Calculadora-de-Obra-v0.7.3.aab \
-              Calculadora-de-Obra-v0.7.3-DEV.apk \
-              --target "$GITHUB_SHA" \
-              --title "Cálculo de Obra v0.7.3 · APK + AAB firmados" \
-              --notes "Compilación firmada para pruebas. Verificar instalación y funcionamiento antes de usar Play Store." \
-              --prerelease
-          fi
+          mkdir -p distribucion
+          cp app/build/outputs/apk/release/app-release.apk distribucion/Calculadora-de-Obra-v0.7.4.apk
+          cp app/build/outputs/bundle/release/app-release.aab distribucion/Calculadora-de-Obra-v0.7.4.aab
+          cd distribucion
+          python3 - <<'EOF'
+          from zipfile import ZipFile
+          from pathlib import Path
+          p = next(Path('.').glob('*.aab'))
+          with ZipFile(p) as bundle:
+              dex = [item for item in bundle.infolist() if '/dex/' in item.filename and item.filename.endswith('.dex')]
+              if not dex:
+                  raise SystemExit('No se encontraron archivos DEX')
+              print(f'DEX descomprimido: {sum(item.file_size for item in dex)} bytes en {len(dex)} archivo(s)')
+          EOF
+          sha256sum *.aab *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Calculadora-de-Obra-0.7.4-Build33
+          path: distribucion/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retirar copia temporal de la clave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/calculadorapro-release.jks"
