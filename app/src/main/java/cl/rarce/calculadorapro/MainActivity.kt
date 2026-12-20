@@ -334,7 +334,21 @@ fun CalculadoraProApp(modoTema: String, onTema: (String) -> Unit) {
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
-                0 -> InicioMaterialesScreen { calculoInicial = it; configuradorAvanzado = false; selectedTab = 2 }
+                0 -> Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        InicioMaterialesScreen { calculoInicial = it; configuradorAvanzado = false; selectedTab = 2 }
+                    }
+                    TextButton(
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://rarce-75-ai.github.io/CalculadoraPro/")))
+                            }.onFailure {
+                                android.widget.Toast.makeText(context, "No se pudo abrir la política. Contacta a soporte@kimora.cl", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    ) { Text("Política de privacidad", color = AccentGreen, fontSize = 12.sp) }
+                }
                 1 -> FinanzasPorObraScreen(
                     filtroInicial = filtroObrasInicio,
                     mostrarListadoInicial = abrirListadoObras,
