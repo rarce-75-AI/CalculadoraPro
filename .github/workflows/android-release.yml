@@ -48,13 +48,13 @@ jobs:
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -E '^package:|^application-label:'
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "name='cl.rarce.calculadorapro'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "versionCode='33'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "versionCode='34'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | grep -q "targetSdkVersion:'36'"
       - name: Medir DEX y registrar suma de los paquetes
         run: |
           mkdir -p distribucion
-          cp app/build/outputs/apk/release/app-release.apk distribucion/Calculadora-de-Obra-v0.7.4.apk
-          cp app/build/outputs/bundle/release/app-release.aab distribucion/Calculadora-de-Obra-v0.7.4.aab
+          cp app/build/outputs/apk/release/app-release.apk distribucion/Calculadora-de-Obra-v0.7.5.apk
+          cp app/build/outputs/bundle/release/app-release.aab distribucion/Calculadora-de-Obra-v0.7.5.aab
           cd distribucion
           python3 - <<'EOF'
           from zipfile import ZipFile
@@ -69,7 +69,7 @@ jobs:
           sha256sum *.aab *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Calculadora-de-Obra-0.7.4-Build33
+          name: Calculadora-de-Obra-0.7.5-Build34
           path: distribucion/
           if-no-files-found: error
           retention-days: 7

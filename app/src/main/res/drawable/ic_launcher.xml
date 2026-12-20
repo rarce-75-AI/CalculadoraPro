@@ -2,7 +2,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#063847" android:pathData="M0,0h108v108h-108z"/>
+    <path android:fillColor="#126B9A" android:pathData="M0,0h108v108h-108z"/>
     <!-- Construction helmet -->
     <path android:fillColor="#F2A900" android:pathData="M21,39 C21,23 32,12 46,11 L46,8 Q54,4 62,8 L62,11 C78,12 88,23 88,39 L93,43 Q97,47 92,51 Q88,54 82,53 L26,53 Q16,54 14,48 Q13,44 21,39z"/>
     <path android:fillColor="#FFD12A" android:pathData="M23,40 C23,25 36,15 48,14 L48,10 Q54,8 60,10 L60,14 C76,15 85,26 85,40 L92,45 Q94,48 87,49 L22,49 Q16,48 23,43z"/>
